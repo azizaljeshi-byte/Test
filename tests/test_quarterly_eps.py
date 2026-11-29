@@ -271,3 +271,14 @@ def test_changed_eps_tag_does_not_relabel_old_comparative_as_current():
     assert error is None
     assert [(r["fiscal_year"], r["eps"]) for r in out] == [(2024, Decimal("0.5")), (2025, Decimal("0.6"))]
     assert out[-1]["tag"] == qe.TAGS[1] and out[-1]["yoy_pct"] == Decimal("20.0")
+
+
+def test_zero_eps_overlap_cannot_hide_a_split_between_q3_and_annual():
+    annual = fact("2025-01-01", "2025-12-31", 3.04, 2025, "FY", "2026-02-20", "annual", "10-K")
+    nine = fact("2025-01-01", "2025-09-30", 2.51, 2025, "Q3", "2025-10-23", "nine")
+    overlap_old = fact("2024-07-01", "2024-09-30", 0, 2025, "Q3", "2025-10-23", "nine")
+    overlap_new = {**overlap_old, "fp": "FY", "form": "10-K", "filed": "2026-02-20", "accn": "annual"}
+    shares = [{**annual, "val": 4_000_000}, {**nine, "val": 1_000_000}]
+    out, _ = qe.extract("SYNTH", payload([annual, nine, overlap_old, overlap_new], shares=shares))
+    q4 = next(r for r in out if r["fiscal_year"] == 2025 and r["fiscal_quarter"] == 4)
+    assert q4["eps"] is None and "basis" in q4["note"]
