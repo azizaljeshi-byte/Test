@@ -9,3 +9,5 @@ pytest>=8.0
 gspread>=6.0,<7  # smallcap Sheet writer; service-account authentication
 google-auth>=2.0
 tzdata>=2024.1  # America/New_York and Asia/Riyadh on Windows
+
+matplotlib>=3.8  # offline weekly chart command

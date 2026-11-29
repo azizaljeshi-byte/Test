@@ -1,0 +1,238 @@
+"""Owner-locked pattern fixtures and independent boundary/overlap cases."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from stockwatch.chart_reader_patterns import (
+    BOOK,
+    FLAT,
+    P,
+    _band,
+    cups_all,
+    distinct,
+    find,
+    flat_bases,
+    resolve,
+    resolve_overlaps,
+    status,
+)
+
+REFERENCE = Path(__file__).resolve().parents[1] / "docs/codex_briefs/08_chart_reference"
+
+
+def fixture(ticker):
+    return pd.read_csv(
+        REFERENCE / "fixtures" / f"{ticker}_weekly.csv", index_col=0, parse_dates=True
+    )
+
+
+@pytest.mark.parametrize("ticker", ["IEX", "PODD", "APD", "MRVL", "T", "SNAP"])
+def test_every_expected_cup_row(ticker):
+    """Compare every retained result, not just selected examples/counts."""
+    expected = pd.read_csv(REFERENCE / "expected_cups.csv").astype(object).fillna("")
+    expected = expected[expected.ticker == ticker].to_dict("records")
+    weekly = fixture(ticker)
+    actual = []
+    for cup in cups_all(weekly):
+        day = lambda index: str(weekly.index[index].date())
+        actual.append(
+            dict(
+                ticker=ticker,
+                left_rim_week=day(cup["i"]),
+                bottom_week=day(cup["j"]),
+                right_rim_week=day(cup["k"]),
+                buy_week=day(cup["b"]) if cup["b"] is not None else "",
+                pivot=round(cup["pivot"], 2),
+                cup_weeks=cup["cup_wk"],
+                cup_depth_pct=round(cup["cup_depth"], 1),
+                handle_weeks=cup["handle_wk"],
+                handle_depth_pct=round(cup["handle_depth"], 1),
+                prior_rise_pct=round(cup["up"], 1) if cup["up"] is not None else "",
+                near_edge_flags="; ".join(cup["near"]),
+            )
+        )
+    assert actual == expected
+
+
+def synthetic_cup(depth=0.10, buy=True):
+    """Known cup at weeks 30/36/42, followed by a two-week handle."""
+    high = np.r_[
+        np.linspace(51, 99, 30),
+        100 - np.array([0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1, 0]) / 6 * (depth * 100 - 2),
+        99,
+        99,
+        102,
+    ]
+    low = high - 2
+    low[43:45] = 97
+    close = (high + low) / 2
+    close[-1] = 101 if buy else 99
+    if not buy:
+        high[-1] = 99
+        low[-1] = 97
+    return pd.DataFrame(
+        dict(Open=close, High=high, Low=low, Close=close, Volume=100.0),
+        index=pd.date_range("2020-01-03", periods=len(high), freq="W-FRI"),
+    )
+
+
+@pytest.mark.parametrize("depth,accepted", [(0.10, True), (0.40, True), (0.45, False)])
+def test_synthetic_depth_bands(depth, accepted):
+    cups = cups_all(synthetic_cup(depth))
+    assert bool(cups) is accepted
+    if accepted:
+        assert "cup depth" in cups[0]["near"]
+        assert cups[0]["cup_depth"] == pytest.approx(depth * 100)
+
+
+def test_weekly_close_confirms_without_volume_gate():
+    forming = cups_all(synthetic_cup(buy=False))[0]
+    confirmed = cups_all(synthetic_cup(buy=True))[0]
+    assert forming["b"] is None and not forming["triggered"]
+    assert confirmed["b"] == 45 and confirmed["triggered"]
+    assert confirmed["buy_volx"] == 1.0
+
+
+def test_unknown_prior_rise_is_not_rejected():
+    cups = cups_all(synthetic_cup().iloc[22:])
+    assert cups and cups[0]["up"] is None
+    assert "prior rise unknown (too little history)" in cups[0]["near"]
+
+
+def test_inclusive_locked_bands():
+    assert _band(0.40, "depth") == 1
+    assert _band(0.401, "depth") == 0
+    assert _band(0.09, "over") == 1
+    assert _band(0.20, "over") == 0
+    assert BOOK["half_tol"] == 0.15 and BOOK["ma_tol"] == 0.03
+    assert P == dict(
+        win=3, gap=(5, 16), match=0.05, rise=0.08, decline=0.15, lookback=26, wait=12
+    )
+    assert FLAT == dict(
+        minlen=3, maxlen=40, depth=0.15, rise=0.20, prior=26, wait=8, volx=1.2
+    )
+
+
+def test_forming_cup_is_not_hidden_by_old_cup():
+    day = pd.Timestamp("2024-01-05")
+    old = dict(
+        key=("cup", 0),
+        kind="cup with handle",
+        start=day,
+        end=day + pd.Timedelta(weeks=20),
+        forming=False,
+    )
+    forming = dict(
+        key=("cup", 1),
+        kind="cup with handle",
+        start=day,
+        end=day + pd.Timedelta(weeks=24),
+        forming=True,
+    )
+    hidden, notes = resolve_overlaps([old, forming])
+    assert ("cup", 1) not in hidden
+    assert ("cup", 0) in hidden
+    assert "also reads as:" in notes[("cup", 1)]
+
+
+def test_cross_pattern_overlap_priority_and_threshold():
+    day = pd.Timestamp("2024-01-05")
+    cup = dict(
+        key=("cup", 0),
+        kind="cup with handle",
+        start=day,
+        end=day + pd.Timedelta(weeks=10),
+        forming=False,
+    )
+    double = dict(
+        key=("db", 0),
+        kind="double bottom",
+        start=day + pd.Timedelta(weeks=5),
+        end=day + pd.Timedelta(weeks=15),
+        forming=False,
+    )
+    hidden, notes = resolve_overlaps([double, cup])
+    assert hidden == {("db", 0)}
+    assert notes[("cup", 0)] == "also reads as: double bottom"
+    double["start"] += pd.Timedelta(days=1)
+    double["end"] += pd.Timedelta(days=1)
+    assert not resolve_overlaps([double, cup])[0]
+
+
+def test_resolve_is_pure_and_flat_and_double_outputs_are_consistent():
+    weekly = fixture("APD")
+    original = weekly.copy(deep=True)
+    double, cups, flats, hidden, notes = resolve(weekly)
+    assert double == find(weekly)
+    assert cups == cups_all(weekly)
+    expected_flats = distinct(flat_bases(weekly))
+    for row in expected_flats:
+        row["status"] = status(weekly, row)
+    assert flats == expected_flats
+    assert isinstance(hidden, set) and isinstance(notes, dict)
+    pd.testing.assert_frame_equal(weekly, original)
+
+
+@pytest.mark.parametrize("overshoot,accepted", [(0.09, True), (0.20, False)])
+def test_synthetic_right_rim_overshoot(overshoot, accepted):
+    weekly = synthetic_cup(0.20)
+    weekly.iloc[42, weekly.columns.get_loc("High")] = 100 * (1 + overshoot)
+    weekly.iloc[42, weekly.columns.get_loc("Close")] = 100 * (1 + overshoot) - 1
+    for column in ["High", "Low", "Close", "Open"]:
+        weekly.iloc[43:45, weekly.columns.get_loc(column)] += overshoot * 100
+    weekly.iloc[45] = [
+        100 * (1 + overshoot) + 1,
+        100 * (1 + overshoot) + 2,
+        100 * (1 + overshoot),
+        100 * (1 + overshoot) + 1,
+        100,
+    ]
+    cups = cups_all(weekly)
+    assert bool(cups) is accepted
+    if accepted:
+        assert "right rim well above the left one" in cups[0]["near"]
+
+
+def test_synthetic_handle_below_midpoint_near_band():
+    weekly = synthetic_cup(0.20)
+    weekly.iloc[43:45, weekly.columns.get_loc("Low")] = 88
+    cup = cups_all(weekly)[0]
+    assert "handle low under the cup mid-point" in cup["near"]
+
+
+def test_synthetic_handle_five_percent_under_average_is_rejected():
+    weekly = synthetic_cup(0.20)
+    for index in [43, 44]:
+        previous_nine = weekly.Close.iloc[index - 9 : index].sum()
+        close = 0.95 * previous_nine / (10 - 0.95)
+        weekly.iloc[index, weekly.columns.get_loc("Close")] = close
+        weekly.iloc[index, weekly.columns.get_loc("Low")] = close - 1
+    assert (weekly.Close / weekly.Close.rolling(10).mean() - 1).iloc[
+        43
+    ] == pytest.approx(-0.05)
+    assert cups_all(weekly) == []
+
+
+def test_completed_wick_above_pivot_without_confirming_close_stays_forming():
+    weekly = synthetic_cup(buy=False)
+    weekly.iloc[-1, weekly.columns.get_loc("High")] = 102
+    cup = cups_all(weekly)[0]
+    assert cup["pivot"] == 100
+    assert cup["b"] is None and not cup["triggered"]
+    assert cup["handle_wk"] == 2
+
+
+def test_unconfirmed_wick_expires_after_retained_eight_week_wait():
+    weekly = synthetic_cup(buy=False)
+    weekly.iloc[-1, weekly.columns.get_loc("High")] = 102
+    more = pd.DataFrame(
+        dict(Open=98.0, High=99.0, Low=97.0, Close=98.0, Volume=100.0),
+        index=pd.date_range(
+            weekly.index[-1] + pd.Timedelta(weeks=1), periods=7, freq="W-FRI"
+        ),
+    )
+    cups = cups_all(pd.concat([weekly, more]))
+    assert not any(cup["i"] == 30 and cup["k"] == 42 for cup in cups)
