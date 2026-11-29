@@ -14,3 +14,8 @@ smallcap_out/
 # Private local quarterly EPS collection
 data/quarterly_eps.csv
 data/quarterly_eps_unknown.csv
+
+# Local daily archive, logs, locks and atomic-write leftovers
+data/price_cache_5y.pkl
+data/price_cache_5y.pkl.*
+data/price_cache_5y.log
