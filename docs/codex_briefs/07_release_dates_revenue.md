@@ -15,18 +15,31 @@ in the weeks before a report predict faster growth?):
 
 Extend the existing module and command (same arguments). New columns are added at the end of the existing ones:
 
-`..., note, reported, revenue, revenue_prior_year, revenue_yoy_pct, revenue_tag, revenue_note`
+`..., note, reported, reported_filed, reported_check, revenue, revenue_prior_year, revenue_yoy_pct, revenue_tag, revenue_note`
 
-### 1. Release date (`reported`)
+### 1. Release date (`reported`, `reported_filed`, `reported_check`)
+
+An item 2.02 8-K can be **filed up to four business days after the public announcement**, so its filing date is not the release date. Two dates are kept, never mixed:
+`reported` = the announcement date, `reported_filed` = the 8-K's filing date (a proxy, always filled when an 8-K was matched).
 
 - One extra call per ticker: `https://data.sec.gov/submissions/CIK##########.json` (through `sec._get`). Use `filings.recent`; if its oldest `filingDate` is later than
   2022-01-01, also read the older pages listed in `filings.files` until the oldest is on or before 2022-01-01.
-- A release is an **8-K whose `items` contain `2.02`** (Results of Operations). Its `filingDate` is the release date. (Companies file it the same day as the release.)
-- For each quarter row, choose the release 8-K with `period_end + 7 days <= filingDate <= filed` (`filed` = the row's 10-Q/10-K date). If several qualify, take the **latest**
-  one on or before `filed`. If none qualifies, leave `reported` empty and say why in `note` (never copy `filed` into it).
+- A candidate is an **8-K whose `items` contain `2.02`**. The submissions file gives each filing a `reportDate` (the cover page's "date of earliest event reported", which for an earnings
+  release is the announcement date) and a `filingDate`.
+- **Which quarter it belongs to (blocking, from review).** A date window alone does not prove the release covers that quarter (an investor update or another period's results can also be item 2.02).
+  For each quarter row (period end `E`, 10-Q/10-K date `F`):
+  1. Candidates are the 2.02 8-Ks with `E + 7 days <= reportDate <= F` (use `filingDate` only when `reportDate` is empty, and mark that in `reported_check`).
+  2. **Exactly one candidate:** accept it, `reported_check = "single"`.
+  3. **Two or more:** open each candidate's press release (the 8-K's exhibit 99.1; one request each) and keep only the one whose text contains the quarter's period-end date written out
+     (for example "March 31, 2026") or the words "quarter ended" followed by that date. Exactly one passes: accept it, `reported_check = "text"`. Zero or several pass: leave `reported` empty,
+     `reported_check = "ambiguous"`, and say why in `note`.
+  4. **No candidate:** `reported` empty, `reported_check = "none"`, reason in `note`. Never copy `filed` into `reported`.
+  5. An 8-K can be attached to **one** row only. If two rows pick the same 8-K, both go to `ambiguous`.
+- `reported` = the accepted 8-K's `reportDate`; `reported_filed` = its `filingDate`. If they differ by more than 0 days, add "filed N days after the announcement" to `note`. If `reportDate`
+  is empty, `reported` stays empty (`reported_check` says `filing date only`) and the filing date sits in `reported_filed` only.
 - Examples that must hold (Marvell, fiscal quarter ending 3 May 2025, 10-Q filed 30 May 2025): the 8-Ks of 6 May 2025 (too early, it is before 10 May) and 29 May 2025 exist;
-  `reported` must be **2025-05-29**. The 2 Nov 2026 8-K (item 2.02) for the quarter ending ~31 Oct 2026 has no 10-Q yet and must not be attached to any row.
-- Do not guess the market timing (before open or after close). The file holds the date only; the analysis decides.
+  `reported` must be **2025-05-29**, `reported_check = "single"`. The 2 Nov 2026 8-K (item 2.02) for the quarter ending ~31 Oct 2026 has no 10-Q yet and must not be attached to any row.
+- Do not guess the market timing (before open or after close). The file holds dates only; the analysis decides.
 
 ### 2. Revenue
 
@@ -39,7 +52,7 @@ Extend the existing module and command (same arguments). New columns are added a
 ### 3. Rerun and file format
 
 - The old header no longer matches. On reading a file with the old header, **do not stop with an error**: treat every ticker as needing a refresh and write the new header
-  (keep a copy of the old file as `<name>.old` first). A first full run is now two requests per ticker, still at most four a second; allow about five minutes.
+  (keep a copy of the old file as `<name>.old` first). A first full run is now two requests per ticker plus one per candidate press release that needs the text check (only quarters with two or more candidates), still at most four a second; allow about ten minutes.
 - Update `docs/QUARTERLY_EPS.md` for the new columns and say that `fiscal_year` follows the SEC `fy` field (for a January year-end such as Marvell, the fiscal year that ends
   in January 2026 is labelled 2026).
 
@@ -50,10 +63,10 @@ test fixture alongside the existing KO and ECL references. Q4 rows are derived (
 
 ## Checks
 
-- Tests with fake `submissions` and `companyfacts` payloads: the 6 May versus 29 May case above; a quarter with no release 8-K; two 8-Ks in the window; a ticker whose
+- Tests with fake `submissions` and `companyfacts` payloads: the 6 May versus 29 May case above; **a delayed filing** (`reportDate` 27 May, `filingDate` 30 May: `reported` = 27 May, `reported_filed` = 30 May, note says 3 days); **an unrelated item 2.02 inside the valid window** next to the real release (the text check must pick the real one; if both texts match or neither does, `ambiguous`); one 8-K claimed by two rows; a quarter with no release 8-K; two 8-Ks in the window; a ticker whose
   `filings.recent` is too short and needs an older page; a revenue ticker with no supported tag; a Q4 derived revenue; the old-header migration.
 - `python -m pytest -q` and `python -m pyflakes stockwatch/*.py dashboard.py tests/*.py` pass.
-- On the PC after the run: spot-check Marvell's rows against the reference file, and report how many tickers have `reported` filled for at least 15 of their quarters.
+- On the PC after the run: report how many quarters ended `single`, `text`, `ambiguous`, `none`; spot-check Marvell's rows against the reference file, and report how many tickers have `reported` filled for at least 15 of their quarters.
 
 ## Do not
 
