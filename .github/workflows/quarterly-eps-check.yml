@@ -1,0 +1,33 @@
+name: Quarterly EPS offline validation
+on:
+  push:
+    branches: [codex/quarterly-eps]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt pyflakes
+      - name: Focused EPS tests
+        run: python -m pytest -q tests/test_quarterly_eps.py
+      - name: Pyflakes
+        if: always()
+        run: python -m pyflakes stockwatch/*.py dashboard.py tests/*.py
+      - name: Full suite
+        if: success()
+        run: python -m pytest -q
+      - name: Check the known Massive failure on unmodified base
+        if: failure()
+        run: |
+          git worktree add --detach /tmp/stockwatch-eps-base dda7ca9b4722f02b533feefd8c2f65d0f31a592b
+          cd /tmp/stockwatch-eps-base
+          python -m pytest -q tests/test_massive.py::test_price_check_prefers_massive_and_falls_back_to_stooq
