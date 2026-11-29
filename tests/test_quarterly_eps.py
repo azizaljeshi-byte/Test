@@ -236,3 +236,27 @@ def test_cli_summary_and_ticker_subset(tmp_path, monkeypatch, capsys):
     assert qe.main(["--tickers", "KO", "--out", str(tmp_path / "eps.csv")]) == 0
     text = capsys.readouterr().out
     assert "1/1 tickers with rows" in text and "Q4 derived: 4/4" in text
+
+
+def test_ytd_only_period_is_preserved_with_unknown_quarterly_eps():
+    rows = [fact("2025-01-01", "2025-06-30", 7, 2025, "Q2", "2025-08-01", "report")]
+    out, _ = qe.extract("SYNTH", payload(rows))
+    assert len(out) == 1
+    assert (out[0]["fiscal_year"], out[0]["fiscal_quarter"]) == (2025, 2)
+    assert out[0]["period_end"] == "2025-06-30" and out[0]["filed"] == "2025-08-01"
+    assert out[0]["eps"] is None and "EPS unknown" in out[0]["note"]
+
+
+@pytest.mark.parametrize("basis", ["stable", "split", "large_share_change"])
+def test_cross_filing_q4_requires_reconciled_share_basis(basis):
+    annual = fact("2025-01-01", "2025-12-31", 3.04, 2025, "FY", "2026-02-20", "annual", "10-K")
+    nine = fact("2025-01-01", "2025-09-30", 2.51, 2025, "Q3", "2025-10-23", "nine")
+    shares = [{**annual, "val": 4_000_000 if basis == "large_share_change" else 1_000_000},
+              {**nine, "val": 1_000_000}]
+    data = payload([annual, nine], shares=shares)
+    if basis == "split":
+        data["facts"]["us-gaap"]["StockSplitConversionRatio"] = {"units": {"pure": [
+            {"end": "2025-12-15", "filed": "2026-02-20", "val": 4}]}}
+    out, _ = qe.extract("SYNTH", data)
+    q4 = next(r for r in out if r["fiscal_quarter"] == 4)
+    assert q4["eps"] == (Decimal("0.53") if basis == "stable" else None)
