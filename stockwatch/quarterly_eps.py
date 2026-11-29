@@ -200,17 +200,26 @@ def extract(ticker, payload):
         found_tag = True
         filings = _filings(facts)
         candidates = defaultdict(list)
+        missing_contexts = []
         for filing in filings.values():
             for r in filing["rows"]:
                 label = _label(r, filing)
                 if label and label[0] >= MIN_YEAR and 80 <= r["days"] <= 100:
                     candidates[r["end"]].append((r, filing, label, False))
+            if filing["form"] == "10-Q" and not any(80 <= r["days"] <= 100 and r["end"] == filing["end"] for r in filing["rows"]):
+                own = [r for r in filing["rows"] if r["end"] == filing["end"]]
+                missing_contexts.append((max(own, key=lambda r: r["days"]), filing))
             if filing["form"] == "10-K":
                 annuals = [r for r in filing["rows"] if r["end"] == filing["end"] and 330 <= r["days"] <= 380]
                 if annuals and filing["fy"] >= MIN_YEAR and not any(80 <= r["days"] <= 100 and r["end"] == filing["end"] for r in filing["rows"]):
                     candidates[filing["end"]].append((annuals[0], filing, (filing["fy"], 4), True))
+        # Preserve a reported period with unknown EPS when only its YTD fact exists.
+        # A genuine later three-month fact for that period still takes precedence.
+        for source, filing in missing_contexts:
+            if source["end"] not in candidates and filing["fy"] >= MIN_YEAR:
+                candidates[source["end"]].append((source, filing, (filing["fy"], filing["q"]), False))
         for options in candidates.values():
-            options.sort(key=lambda o: (o[0]["filed"], o[3], o[0].get("accn", "")))
+            options.sort(key=lambda o: (o[0]["filed"], o[3], str(o[0].get("accn") or "")))
             source, filing, label, derived = options[0]
             if derived:
                 same_annual = [r for r in filing["rows"] if r["start"] == source["start"] and r["end"] == source["end"] and 330 <= r["days"] <= 380]
