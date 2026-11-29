@@ -260,3 +260,14 @@ def test_cross_filing_q4_requires_reconciled_share_basis(basis):
     out, _ = qe.extract("SYNTH", data)
     q4 = next(r for r in out if r["fiscal_quarter"] == 4)
     assert q4["eps"] == (Decimal("0.53") if basis == "stable" else None)
+
+
+def test_changed_eps_tag_does_not_relabel_old_comparative_as_current():
+    old = fact("2024-01-01", "2024-03-31", 0.5, 2025, "Q1", "2025-05-01", "same")
+    current = fact("2025-01-01", "2025-03-31", 0.6, 2025, "Q1", "2025-05-01", "same")
+    data = payload([old])
+    data["facts"]["us-gaap"][qe.TAGS[1]] = {"units": {"USD/shares": [old, current]}}
+    out, error = qe.extract("SYNTH", data)
+    assert error is None
+    assert [(r["fiscal_year"], r["eps"]) for r in out] == [(2024, Decimal("0.5")), (2025, Decimal("0.6"))]
+    assert out[-1]["tag"] == qe.TAGS[1] and out[-1]["yoy_pct"] == Decimal("20.0")
