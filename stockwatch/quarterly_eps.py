@@ -11,19 +11,26 @@ import argparse
 import csv
 import os
 import re
+import shutil
+import urllib.request
 import tempfile
 import time
 from collections import Counter, defaultdict
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from html.parser import HTMLParser
 from pathlib import Path
 
 from . import sec
 
 TAGS = ("EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted",
         "IncomeLossFromContinuingOperationsPerDilutedShare")
-FIELDS = ("ticker", "fiscal_year", "fiscal_quarter", "period_end", "filed", "eps",
-          "eps_prior_year", "yoy_pct", "derived", "tag", "note")
+BASE_FIELDS = ("ticker", "fiscal_year", "fiscal_quarter", "period_end", "filed", "eps",
+               "eps_prior_year", "yoy_pct", "derived", "tag", "note")
+REVENUE_TAGS = ("RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet")
+RELEASE_FIELDS = ("reported", "reported_filed", "reported_cover", "reported_check")
+REVENUE_FIELDS = ("revenue", "revenue_prior_year", "revenue_yoy_pct", "revenue_tag", "revenue_note")
+FIELDS = BASE_FIELDS + RELEASE_FIELDS + REVENUE_FIELDS
 UNKNOWN_FIELDS = ("ticker", "reason")
 MIN_YEAR = 2022
 REQUEST_SECONDS = 0.25  # serial requests, at most four a second; sec._get retains its shared four-in-flight limit
@@ -183,21 +190,21 @@ def _row(ticker, label, source, tag, eps, prior, derived=False, note=""):
         notes.append("YoY unknown: prior-year EPS is zero or negative")
     elif eps is not None:
         yoy = ((eps / prior - 1) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-    return dict(zip(FIELDS, (ticker, label[0], label[1], source["end"].isoformat(),
+    return dict(zip(BASE_FIELDS, (ticker, label[0], label[1], source["end"].isoformat(),
                             source["filed"].isoformat(), eps, prior, yoy, derived, tag, "; ".join(notes))))
 
 
-def extract(ticker, payload):
+def _extract_metric(ticker, payload, tags=TAGS, unit="USD/shares"):
     """Pure parser. Earliest filing wins for each period; no later restatement replaces it."""
     concepts = (payload.get("facts") or {}).get("us-gaap") or {}
     result = {}
     found_tag = False
     # A company can change EPS concepts. Anchor the filing's report date across all
     # supported EPS tags, so an old-tag comparative is not mistaken for current EPS.
-    all_eps = [r for tag in TAGS for r in _facts((concepts.get(tag) or {}).get("units", {}).get("USD/shares", []))]
+    all_eps = [r for tag in tags for r in _facts((concepts.get(tag) or {}).get("units", {}).get(unit, []))]
     anchors = _filings(all_eps)
-    for tag in TAGS:
-        raw = (concepts.get(tag) or {}).get("units", {}).get("USD/shares", [])
+    for tag in tags:
+        raw = (concepts.get(tag) or {}).get("units", {}).get(unit, [])
         facts = _facts(raw)
         if not facts:
             continue
@@ -256,6 +263,228 @@ def extract(ticker, payload):
     return [result[k] for k in sorted(result)], None
 
 
+
+def extract(ticker, payload):
+    """Add revenue from the same payload, retaining the EPS selection and provenance."""
+    rows, reason = _extract_metric(ticker, payload)
+    revenues, _ = _extract_metric(ticker, payload, REVENUE_TAGS, "USD")
+    indexed = {(r["fiscal_year"], r["fiscal_quarter"], r["period_end"]): r for r in revenues}
+    for row in rows:
+        revenue = indexed.get((row["fiscal_year"], row["fiscal_quarter"], row["period_end"]))
+        row.update({key: None for key in RELEASE_FIELDS + REVENUE_FIELDS})
+        row["reported_check"] = "none"
+        if revenue is None:
+            row["revenue_note"] = "Revenue unknown: no supported USD tag or quarterly context"
+            continue
+        value, prior = revenue["eps"], revenue["eps_prior_year"]
+        notes = revenue["note"].replace("EPS", "revenue").replace("YoY", "Revenue YoY")
+        if value is not None and value < 0:
+            value = None
+            notes += "; Revenue unknown: negative value"
+        if prior is not None and prior < 0:
+            prior = None
+            notes += "; Prior-year revenue unknown: negative value"
+        growth = ((value / prior - 1) * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP) if value is not None and prior is not None and prior > 0 else None
+        if prior == 0:
+            notes += "; Revenue YoY unknown: prior-year revenue is zero"
+        if revenue["filed"] != row["filed"]:
+            notes += "; revenue earliest filing " + revenue["filed"]
+        if revenue["derived"]:
+            notes += "; Revenue Q4 derived=true"
+        row.update(revenue=value, revenue_prior_year=prior, revenue_yoy_pct=growth,
+                   revenue_tag=revenue["tag"], revenue_note=notes)
+    return rows, reason
+
+
+class _ReleaseText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.ignored = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.ignored += 1
+        if tag in ("p", "div", "br", "tr", "h1", "h2", "h3"):
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style") and self.ignored:
+            self.ignored -= 1
+        if tag in ("p", "div", "tr", "h1", "h2", "h3"):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.ignored:
+            self.parts.append(data)
+
+
+def _release_text(document):
+    """Read EX-99.1 from a complete SEC submission; no guessed exhibit filename."""
+    docs = re.findall(r"<DOCUMENT>(.*?)</DOCUMENT>", document, re.I | re.S)
+    if docs:
+        typed = []
+        for part in docs:
+            kind = re.search(r"<TYPE>\s*([^\r\n<]+)", part, re.I)
+            text = re.search(r"<TEXT>(.*?)(?:</TEXT>|$)", part, re.I | re.S)
+            if kind and text:
+                typed.append((kind[1].strip().upper(), text[1]))
+        exhibits = [text for kind, text in typed if kind == "EX-99.1"]
+        if not exhibits:
+            exhibits = [text for kind, text in typed if kind.startswith("EX-99.")]
+        if len(exhibits) > 1:
+            raise ValueError("Multiple potential earnings exhibits")
+        document = exhibits[0] if exhibits else next((text for kind, text in typed if kind == "8-K"), "")
+    parser = _ReleaseText()
+    parser.feed(document)
+    return "\n".join(" ".join(line.split()) for line in "".join(parser.parts).splitlines() if line.strip())[:5000]
+
+
+_MONTHS = {name.lower(): n for n, name in enumerate(("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"), 1)}
+_DATE_PATTERN = r"(" + "|".join(_MONTHS) + r")\s+(\d{1,2}),?\s+(\d{4})"
+_PERIOD_PATTERN = re.compile(r"\b(?:fiscal\s+year|quarter|three\s+months|period|year)\s+ended\s+" + _DATE_PATTERN, re.I)
+_DATE_RE = re.compile(r"\b" + _DATE_PATTERN, re.I)
+
+
+def _text_date(match):
+    try:
+        return date(int(match[3]), _MONTHS[match[1].lower()], int(match[2]))
+    except ValueError:
+        return None
+
+
+def verify_release(text, period_end, filed):
+    """Conservative dateline and current-period verification; metadata is never a fallback."""
+    period_matches = list(_PERIOD_PATTERN.finditer(text))
+    dates = [_text_date(m) for m in period_matches]
+    if not dates or any(d is None for d in dates):
+        return None, "period not identified"
+    first = period_matches[0]
+    prefix = text[max(0, first.start() - 100):first.start()].lower()
+    if re.search(r"compared\s+(?:with|to)|comparative|year[ -]ago", prefix) or abs((dates[0] - period_end).days) > 3 or any(d > dates[0] for d in dates):
+        return None, "period not identified"
+    # A dateline precedes the first period phrase. Limit to opening lines so a table
+    # heading or comparative date cannot accidentally become the announcement date.
+    opening = text[:first.start()]
+    for line in opening.splitlines()[:12]:
+        match = _DATE_RE.search(line)
+        if match:
+            announced = _text_date(match)
+            # A line which itself describes a reporting period is not a dateline.
+            if re.search(r"\bended\b|compared|copyright|date of report|earliest event", line, re.I):
+                continue
+            if announced is not None and period_end + timedelta(days=7) <= announced <= filed:
+                return announced.isoformat(), "verified"
+            return None, "no dateline"
+    return None, "no dateline"
+
+
+def _submission_rows(data):
+    forms = data.get("form", [])
+    keys = ("form", "items", "filingDate", "reportDate", "accessionNumber", "primaryDocument")
+    return [{key: (data.get(key) or [])[i] if i < len(data.get(key) or []) else "" for key in keys}
+            for i in range(len(forms))]
+
+
+def release_filings(cik, request):
+    sub = request(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json")
+    rows = _submission_rows(sub.get("filings", {}).get("recent", {}))
+    # Historical pages carry the same parallel arrays at the top level.
+    oldest = min((r["filingDate"] for r in rows if r["filingDate"]), default="9999")
+    pages = sorted(sub.get("filings", {}).get("files", []), key=lambda p: p.get("filingTo", ""), reverse=True)
+    for page in pages:
+        if oldest <= "2022-01-01":
+            break
+        name = page.get("name", "")
+        if not re.fullmatch(r"CIK\d{10}-submissions-\d+\.json", name):
+            continue
+        older = _submission_rows(request("https://data.sec.gov/submissions/" + name))
+        rows.extend(older)
+        oldest = min(oldest, min((r["filingDate"] for r in older if r["filingDate"]), default="9999"))
+    unique = {r["accessionNumber"]: r for r in rows if r["form"] == "8-K" and "2.02" in re.findall(r"\d+\.\d+", str(r["items"])) and re.fullmatch(r"\d{10}-\d{2}-\d{6}", r["accessionNumber"])}
+    return list(unique.values())
+
+
+def add_release_dates(rows, filings, cik, text_request, saved=()):
+    saved = {(r["period_end"], r["filed"]): r for r in saved if r.get("reported_check") == "verified"}
+    cache, claims = {}, defaultdict(list)
+    for row in rows:
+        previous = saved.get((row["period_end"], row["filed"]))
+        if previous:
+            # Reserve an identifiable saved filing so a retry cannot reuse it for
+            # a second row. Multiple filings on the same day remain conservative.
+            matches = [f for f in filings if f["filingDate"] == previous.get("reported_filed") and (f.get("reportDate") or "") == (previous.get("reported_cover") or "")]
+            for f in matches:
+                claims[f["accessionNumber"]].append(row)
+            row.update({key: previous.get(key) for key in RELEASE_FIELDS})
+            if previous.get("note"):
+                row["note"] = previous["note"]
+            continue
+        end, filed = date.fromisoformat(row["period_end"]), date.fromisoformat(row["filed"])
+        candidates = []
+        had_candidate = False
+        for filing in filings:
+            try:
+                filing_day = date.fromisoformat(filing["filingDate"])
+            except ValueError:
+                continue
+            if not end + timedelta(days=7) <= filing_day <= filed:
+                continue
+            had_candidate = True
+            accn = filing["accessionNumber"]
+            if accn not in cache:
+                url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/{accn}.txt"
+                try:
+                    cache[accn] = _release_text(text_request(url))
+                except Exception:
+                    cache[accn] = None
+            if cache[accn] is None:
+                # Unknown text can hide another matching release: do not certify a
+                # different candidate while this one remains unreadable.
+                candidates.append((filing, None, "ambiguous"))
+                continue
+            announced, status = verify_release(cache[accn], end, filing_day)
+            if status != "period not identified":
+                candidates.append((filing, announced, status))
+        if len(candidates) == 1 and candidates[0][2] != "ambiguous":
+            filing, announced, status = candidates[0]
+            row.update(reported=announced, reported_filed=filing["filingDate"], reported_cover=filing.get("reportDate") or None, reported_check=status)
+            claims[filing["accessionNumber"]].append(row)
+            if not (announced == filing.get("reportDate") == filing["filingDate"]):
+                row["note"] += f"; announced {announced or 'unknown'}, cover {filing.get('reportDate') or 'unknown'}, filed {filing['filingDate']}"
+                if announced and announced != filing["filingDate"]:
+                    days = (date.fromisoformat(filing["filingDate"]) - date.fromisoformat(announced)).days
+                    row["note"] += f"; filed {days} days after the announcement"
+        else:
+            status = "ambiguous" if candidates else ("period not identified" if had_candidate else "none")
+            row.update(reported=None, reported_filed=None, reported_cover=None, reported_check=status)
+            row["note"] += "; Release date unknown: " + status
+    for claimed in claims.values():
+        if len(claimed) > 1:
+            for row in claimed:
+                row["reported"] = None
+                row["reported_check"] = "ambiguous"
+                row["note"] += "; Release date unknown: same 8-K claimed by multiple quarters"
+    return rows
+
+
+def _get_text(url):
+    request = urllib.request.Request(url, headers={"User-Agent": sec._user_agent(), "Accept": "text/html,text/plain"})
+    with sec._SEC_SLOTS, urllib.request.urlopen(request, timeout=30) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+class _Requests:
+    """One serial clock for JSON and exhibit requests, including historical pages."""
+    def __init__(self, fetch, text_fetch):
+        self.fetch, self.text_fetch, self.last = fetch, text_fetch, None
+
+    def __call__(self, url, text=False):
+        if self.last is not None:
+            time.sleep(max(0, REQUEST_SECONDS - (time.monotonic() - self.last)))
+        self.last = time.monotonic()
+        return (self.text_fetch if text else self.fetch)(url)
+
 def _read_csv(path, fields):
     if not path.exists():
         return []
@@ -285,36 +514,60 @@ def _atomic_csv(path, fields, rows):
             os.unlink(name)
 
 
-def collect(tickers, out, refresh=False, fetch=None, cik_for=None):
+def collect(tickers, out, refresh=False, fetch=None, cik_for=None, fetch_text=None):
     """One companyfacts request per fetched ticker. Each ticker is atomically checkpointed."""
     out = Path(out)
     unknown_path = out.with_name(out.stem + "_unknown.csv")
-    rows = _read_csv(out, FIELDS)
+    migrated = False
+    migration_tickers = []
+    if out.exists():
+        with out.open(newline="", encoding="utf-8") as fh:
+            header = tuple(next(csv.reader(fh), ()))
+        if header == BASE_FIELDS:
+            backup = out.with_name(out.name + ".old")
+            if backup.exists() and backup.read_bytes() != out.read_bytes():
+                raise ValueError("A different migration backup already exists; preserve it and choose a new output path")
+            if not backup.exists():
+                shutil.copy2(out, backup)
+            migration_tickers = [r["ticker"] for r in _read_csv(out, BASE_FIELDS)]
+            migrated = True
+    rows = [] if migrated else _read_csv(out, FIELDS)
     unknown = {r["ticker"]: r["reason"] for r in _read_csv(unknown_path, UNKNOWN_FIELDS)}
-    tickers = list(dict.fromkeys(sec._norm(t) for t in tickers))
+    tickers = list(dict.fromkeys(sec._norm(t) for t in list(tickers) + migration_tickers))
     fetch = fetch or sec._get
     cik_for = cik_for or sec.cik_for
     fetched = skipped = 0
-    last = None
+    request = _Requests(fetch, fetch_text or _get_text)
     for ticker in tickers:
         if not re.fullmatch(r"[A-Z][A-Z0-9-]{0,9}", ticker):
             unknown[ticker] = "Invalid ticker"
             continue
-        if any(r["ticker"] == ticker for r in rows) and not refresh:
-            skipped += 1
-            continue
+        saved = [r for r in rows if r["ticker"] == ticker]
         reason, new = None, []
         try:
             cik = cik_for(ticker)
             if not cik:
                 reason = "CIK unavailable"
             else:
-                if last is not None:
-                    time.sleep(max(0, REQUEST_SECONDS - (time.monotonic() - last)))
-                last = time.monotonic()
                 fetched += 1
-                payload = fetch(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(cik):010d}.json")
+                payload = request(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{int(cik):010d}.json")
                 new, reason = extract(ticker, payload)
+                if new:
+                    try:
+                        verified = {(r["period_end"], r["filed"]) for r in saved if r.get("reported_check") == "verified"}
+                        if not refresh and all((r["period_end"], r["filed"]) in verified for r in new):
+                            skipped += 1  # release requests skipped; companyfacts still discovers new quarters
+                            filings = []
+                        else:
+                            filings = release_filings(cik, request)
+                        add_release_dates(new, filings, cik, lambda url: request(url, text=True), () if refresh else saved)
+                    except Exception:
+                        for row in new:
+                            old = next((r for r in saved if r["period_end"] == row["period_end"] and r["filed"] == row["filed"] and r.get("reported_check") == "verified"), None)
+                            if old and not refresh:
+                                row.update({key: old.get(key) for key in RELEASE_FIELDS})
+                            else:
+                                row["note"] += "; Release date unknown: SEC submissions request failed"
         except Exception as e:
             code = getattr(e, "code", None)
             reason = f"SEC request failed (HTTP {code})" if isinstance(code, int) else "SEC request or companyfacts parsing failed"
@@ -336,6 +589,8 @@ def collect(tickers, out, refresh=False, fetch=None, cik_for=None):
     return {"requested": len(tickers), "with_rows": len({r["ticker"] for r in selected}),
             "unknown": sum(t in unknown for t in tickers), "fetched": fetched, "skipped": skipped,
             "q4_known": len(q4), "q4_derived": derived,
+            "release_checks": dict(Counter(r.get("reported_check") or "none" for r in selected)),
+            "reported_15": sum(sum(bool(r.get("reported")) for r in selected if r["ticker"] == t) >= 15 for t in tickers),
             "top_reasons": Counter(unknown[t] for t in tickers if t in unknown).most_common(5)}
 
 
@@ -360,6 +615,7 @@ def main(argv=None):
     print(f"{summary['with_rows']}/{summary['requested']} tickers with rows; {summary['unknown']} in unknown file; "
           f"{summary['fetched']} fetched, {summary['skipped']} skipped; "
           f"Q4 derived: {summary['q4_derived']}/{summary['q4_known']} known Q4 rows.")
+    print(f"Release checks: {summary['release_checks']}; {summary['reported_15']} tickers with at least 15 release dates.")
     for reason, count in summary["top_reasons"]:
         print(f"  {count}: {reason}")
     return 1 if summary["unknown"] else 0

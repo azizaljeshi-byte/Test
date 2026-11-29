@@ -14,3 +14,5 @@ smallcap_out/
 # Private local quarterly EPS collection
 data/quarterly_eps.csv
 data/quarterly_eps_unknown.csv
+
+data/quarterly_eps.csv.old

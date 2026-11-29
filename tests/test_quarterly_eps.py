@@ -184,11 +184,13 @@ def test_resumable_atomic_csv_refresh_and_failed_refresh_preserves_existing(tmp_
         return data
     monkeypatch.setattr(qe.time, "sleep", lambda n: None)
     summary = qe.collect(["KO", "KO"], out, fetch=fetch, cik_for=lambda t: 1)
-    assert summary["with_rows"] == 1 and summary["unknown"] == 0 and len(calls) == 1
+    assert summary["with_rows"] == 1 and summary["unknown"] == 0 and len(calls) == 2
     assert calls[0].endswith("CIK0000000001.json")
     before = out.read_bytes()
-    again = qe.collect(["KO"], out, fetch=lambda u: pytest.fail("resume must not fetch"), cik_for=lambda t: 1)
-    assert again["skipped"] == 1 and again["fetched"] == 0
+    # No matching releases in this fake: unresolved quarters must be retried.
+    # Fully verified resume is covered in test_quarterly_release_revenue.
+    again = qe.collect(["KO"], out, fetch=fetch, cik_for=lambda t: 1)
+    assert again["skipped"] == 0 and again["fetched"] == 1
     assert qe.collect(["KO"], out, refresh=True, fetch=fetch, cik_for=lambda t: 1)["fetched"] == 1
     def blocked(url):
         raise RuntimeError("PRIVATE USER AGENT VALUE")
