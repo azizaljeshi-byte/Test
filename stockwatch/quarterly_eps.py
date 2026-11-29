@@ -217,8 +217,7 @@ def extract(ticker, payload):
                 source = {**source, "val": _one(same_annual)}
                 eps, prior, note = _derive(source, filing, filings, payload)
                 # An explicit comparative quarter in the same 10-K takes precedence.
-                direct_prior = _one(_prior(filing["rows"], {**source, "start": source["end"]}, 80, 100))
-                # The prior helper checks starts too, so match a Q4's end and duration directly.
+                # A comparative Q4 matches the year-earlier end and a three-month duration.
                 py = [r for r in filing["rows"] if 80 <= r["days"] <= 100 and
                       350 <= (source["end"] - r["end"]).days <= 385]
                 direct_prior = _one(py) if filing["accn"] else None
