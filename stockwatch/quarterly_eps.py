@@ -124,8 +124,8 @@ def _basis_safe(annual, nine, filing, earlier, payload):
                             return False
                 except (KeyError, TypeError, ValueError):
                     continue
-    if overlaps:
-        return True
+    if any(a != 0 for a, _ in overlaps):
+        return True  # zero EPS is unchanged by a split and cannot attest a share basis
     # If EPS contexts do not overlap, require denominator evidence. A large change
     # (split, reverse split or major recapitalisation) is not guessed or normalised.
     shares = _facts((concepts.get("WeightedAverageNumberOfDilutedSharesOutstanding") or {})
