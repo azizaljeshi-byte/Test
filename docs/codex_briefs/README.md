@@ -12,6 +12,7 @@ Reviews: ChatGPT first, then Claude (`docs/COLLABORATION.md`). The owner merges.
 | `04_tape_design.md` | large (3 pull requests) | No (display only) |
 | `05_quarterly_eps.md` | medium | No (new data only) |
 | `06_price_cache.md` | medium | No (new data only) |
+| `07_release_dates_revenue.md` | small to medium | No (new data only) |
 | `08_chart_reader.md` | medium | No (research tool, not imported by the app) |
 
 Rules that apply to all of them (from `CLAUDE.md`): missing data is "unknown", never 0; plain English, short labels; phone width (390px);
