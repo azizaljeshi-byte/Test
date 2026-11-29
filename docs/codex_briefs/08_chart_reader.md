@@ -29,8 +29,8 @@ python -m stockwatch.chart_reader PODD [EXR ECL ...] [--prices data/price_cache_
 
 ## The three patterns
 
-Reference code from the working session is in `docs/codex_briefs/08_chart_reference/` (`pscan.py` = chart and cup reader, `flat.py`, `dbl.py`, `earn.py`). It runs, but it is research code
-(`exec` tricks, paths into the sandbox): **port the logic, don't copy the structure**. Port every number as it is.
+Reference code from the working session is in `docs/codex_briefs/08_chart_reference/` (`pscan.py` = chart and cup reader, `flat.py`, `dbl.py`, `earn.py`). It ran in the working session, but it is research code
+(`exec` tricks, paths into the sandbox; the data loader `candles.py` is not included, use the fixtures instead): **port the logic, don't copy the structure**. Port every number as it is.
 
 1. **Cup with handle** (`cups_all` in `pscan.py`). Source: *How to Read Charts Like a Pro* pp. 112 to 117. Every book number is a **band, not a wall**: inside the book's range = fits,
    just outside = "near the edge" (still counts, listed on the chart and in the table), far outside = rejected. The owner insisted on this: a 10% deep cup must not be dropped because the book says 12%.
