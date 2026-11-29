@@ -192,6 +192,10 @@ def extract(ticker, payload):
     concepts = (payload.get("facts") or {}).get("us-gaap") or {}
     result = {}
     found_tag = False
+    # A company can change EPS concepts. Anchor the filing's report date across all
+    # supported EPS tags, so an old-tag comparative is not mistaken for current EPS.
+    all_eps = [r for tag in TAGS for r in _facts((concepts.get(tag) or {}).get("units", {}).get("USD/shares", []))]
+    anchors = _filings(all_eps)
     for tag in TAGS:
         raw = (concepts.get(tag) or {}).get("units", {}).get("USD/shares", [])
         facts = _facts(raw)
@@ -199,6 +203,9 @@ def extract(ticker, payload):
             continue
         found_tag = True
         filings = _filings(facts)
+        for key, filing in filings.items():
+            if key in anchors:
+                filing.update({k: v for k, v in anchors[key].items() if k != "rows"})
         candidates = defaultdict(list)
         missing_contexts = []
         for filing in filings.values():
@@ -208,7 +215,8 @@ def extract(ticker, payload):
                     candidates[r["end"]].append((r, filing, label, False))
             if filing["form"] == "10-Q" and not any(80 <= r["days"] <= 100 and r["end"] == filing["end"] for r in filing["rows"]):
                 own = [r for r in filing["rows"] if r["end"] == filing["end"]]
-                missing_contexts.append((max(own, key=lambda r: r["days"]), filing))
+                if own:
+                    missing_contexts.append((max(own, key=lambda r: r["days"]), filing))
             if filing["form"] == "10-K":
                 annuals = [r for r in filing["rows"] if r["end"] == filing["end"] and 330 <= r["days"] <= 380]
                 if annuals and filing["fy"] >= MIN_YEAR and not any(80 <= r["days"] <= 100 and r["end"] == filing["end"] for r in filing["rows"]):
