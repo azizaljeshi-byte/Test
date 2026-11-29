@@ -1,7 +1,11 @@
 name: Quarterly EPS offline validation
 on:
-  push:
-    branches: [codex/quarterly-eps]
+  pull_request:
+    branches: [claude/stock-dashboard-alerts-rr9r83]
+    paths:
+      - stockwatch/quarterly_eps.py
+      - tests/test_quarterly_eps.py
+      - .github/workflows/quarterly-eps-check.yml
 permissions:
   contents: read
 jobs:
