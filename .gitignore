@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .venv/
+charts/
 data/*.db
 data/*.bin
 .pytest_cache/

@@ -1,0 +1,914 @@
+"""Offline weekly pattern charts and reports from the owner's local research files.
+
+python -m stockwatch.chart_reader PODD EXR ECL --prices data/price_cache_5y.pkl
+
+This module is deliberately separate from the dashboard and its scored signals.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+from dataclasses import dataclass
+from datetime import datetime
+import math
+from pathlib import Path
+import pickle
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+
+from . import chart_reader_patterns as patterns
+
+NY = ZoneInfo("America/New_York")
+COLUMNS = ["Open", "High", "Low", "Close", "Volume"]
+GREEN, RED, INK, PURPLE, ORANGE = "#1e8e5a", "#c0392b", "#1d2d4c", "#7a4bbf", "#e08a1e"
+
+
+def _number(value):
+    try:
+        number = float(value)
+        return number if math.isfinite(number) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _fmt(value, precision=1, sign=False):
+    n = _number(value)
+    return "n/a" if n is None else format(n, f"{'+' if sign else ''}.{precision}f")
+
+
+def _date(value):
+    return pd.Timestamp(value).strftime("%Y-%m-%d")
+
+
+def weekly_bars(daily, require_volume=True):
+    """Monday-Friday OHLCV, labelled Friday; empty weeks are never invented."""
+    required = COLUMNS if require_volume else COLUMNS[:4]
+    if not isinstance(daily, pd.DataFrame) or not set(required).issubset(daily.columns):
+        raise ValueError("missing daily Open/High/Low/Close/Volume columns")
+    d = daily[[c for c in COLUMNS if c in daily]].copy()
+    d.index = pd.to_datetime(d.index, errors="raise")
+    if d.index.tz is not None:
+        d.index = d.index.tz_convert(NY).tz_localize(None)
+    d.index = d.index.normalize()
+    d = d[~d.index.duplicated(keep="last")].sort_index()
+    d = d[d.index.day_of_week < 5].apply(pd.to_numeric, errors="coerce")
+    # A malformed partial bar is unknown, not an input to a candle or pattern.
+    d = d.dropna(subset=required)
+    if d.empty:
+        raise ValueError("no complete daily bars")
+    aggregation = {"Open": "first", "High": "max", "Low": "min", "Close": "last"}
+    if "Volume" in d:
+        aggregation["Volume"] = "sum"
+    w = d.resample("W-FRI").agg(aggregation)
+    w = w.dropna(subset=["Open", "High", "Low", "Close"])
+    w.index.name = "Date"
+    return w, d.index[-1]
+
+
+def completed_weeks(weekly, now=None):
+    """A displayed current candle cannot confirm a pattern before Friday's close."""
+    from .data import us_session
+
+    clock = (now or datetime.now(NY)).astimezone(NY)
+    today = pd.Timestamp(clock.date())
+    friday = today + pd.Timedelta(days=4 - clock.weekday())
+    friday_finished = clock.weekday() > 4 or (
+        clock.weekday() == 4
+        and us_session(clock) in ("POST", "CLOSED")
+        and clock.hour >= 16
+    )
+    if not friday_finished:
+        friday -= pd.Timedelta(days=7)
+    return weekly.loc[weekly.index <= friday]
+
+
+def load_earnings(path):
+    if not Path(path).is_file():
+        return {}, [f"earnings file missing: {path} (unknown)"]
+    result, skipped = {}, 0
+    with Path(path).open(newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        if not {
+            "ticker",
+            "fiscal_year",
+            "fiscal_quarter",
+            "filed",
+            "eps",
+            "eps_prior_year",
+        }.issubset(reader.fieldnames or []):
+            raise ValueError("quarterly file is missing required EPS columns")
+        for raw in reader:
+            ticker = raw.get("ticker", "").strip().upper()
+            try:
+                year, quarter = int(raw["fiscal_year"]), int(raw["fiscal_quarter"])
+                if not 1 <= quarter <= 4:
+                    skipped += 1
+                    continue
+                reported = pd.to_datetime(raw.get("reported"), errors="coerce")
+                filed = pd.to_datetime(raw.get("filed"), errors="coerce")
+                placing = reported if pd.notna(reported) else filed
+                eps, prior = _number(raw.get("eps")), _number(raw.get("eps_prior_year"))
+                yoy = (
+                    (eps / prior - 1) * 100
+                    if eps is not None and prior is not None and prior > 0
+                    else None
+                )
+                result.setdefault(ticker, []).append(
+                    dict(
+                        year=year,
+                        quarter=quarter,
+                        date=placing,
+                        filed=pd.isna(reported),
+                        eps=eps,
+                        yoy=yoy,
+                    )
+                )
+            except (ValueError, TypeError):
+                skipped += 1
+                continue
+    for rows in result.values():
+        rows.sort(key=lambda r: (r["year"], r["quarter"]))
+    return result, (
+        [f"Skipped {skipped} malformed earnings rows (unknown)."] if skipped else []
+    )
+
+
+def volume_label(volume):
+    if _number(volume) is None:
+        return "volume n/a"
+    return f"low volume {volume:.1f}x" if volume < 1.2 else f"{volume:.1f}x vol"
+
+
+def cup_status(cup):
+    if cup.get("b") is None:
+        return f"forming, pivot ${cup['pivot']:.2f}"
+    return f"BUY ${cup['pivot']:.2f} ({volume_label(cup.get('buy_volx'))})"
+
+
+def episodes(close, threshold=0.05):
+    """Market pullbacks measured from weekly closing peaks to troughs."""
+    if close.empty:
+        return []
+    out = []
+    peak = trough = close.iloc[0]
+    peak_date = trough_date = close.index[0]
+    for stamp, value in close.items():
+        if value >= peak:
+            if trough / peak - 1 <= -threshold:
+                out.append((peak_date, trough_date, trough / peak - 1))
+            peak = trough = value
+            peak_date = trough_date = stamp
+        elif value < trough:
+            trough, trough_date = value, stamp
+    if trough / peak - 1 <= -threshold:
+        out.append((peak_date, trough_date, trough / peak - 1))
+    return out
+
+
+def _table(headers, rows):
+    if not rows:
+        return "None.\n"
+
+    def cell(x):
+        return str(x).replace("|", "/").replace("\n", " ")
+
+    return (
+        "\n".join(
+            [
+                "| " + " | ".join(headers) + " |",
+                "| " + " | ".join("---" for _ in headers) + " |",
+            ]
+            + ["| " + " | ".join(cell(x) for x in row) + " |" for row in rows]
+        )
+        + "\n"
+    )
+
+
+@dataclass
+class Reading:
+    ticker: str
+    weekly: pd.DataFrame
+    complete: pd.DataFrame
+    spy: pd.DataFrame
+    source: str
+    last_daily: pd.Timestamp
+    earnings: list
+    notes: list
+    start: pd.Timestamp
+    dbs: list
+    cups: list
+    flats: list
+    hide: set
+    overlap: dict
+
+
+def read_chart(
+    ticker,
+    daily,
+    spy_daily,
+    earnings=(),
+    source="local prices",
+    months=60,
+    now=None,
+    notes=(),
+):
+    weekly, last_daily = weekly_bars(daily)
+    spy, _ = weekly_bars(spy_daily, require_volume=False)
+    complete = completed_weeks(weekly, now)
+    if len(complete) < 60:
+        raise ValueError(f"under 60 completed weeks of history ({len(complete)})")
+    start = weekly.index[-1] - pd.DateOffset(months=months)
+    dbs, cups, flats, hide, overlap = patterns.resolve(complete, start=start)
+    local_notes = list(notes)
+    if len(weekly) > len(complete):
+        local_notes.append(
+            "Current week is unfinished; shown only, never used to confirm a buy."
+        )
+    missing = weekly.index.difference(spy.index)
+    if len(missing):
+        local_notes.append(
+            f"SPY missing {len(missing)} stock weeks; relative strength is unknown there."
+        )
+    if not earnings:
+        local_notes.append("Quarterly EPS unavailable (unknown).")
+    if any(pd.isna(e["date"]) for e in earnings):
+        local_notes.append(
+            "Earnings quarters with no usable release or filing date cannot be placed on the chart (unknown)."
+        )
+    if len(daily) and len(
+        daily.dropna(subset=[c for c in COLUMNS if c in daily])
+    ) < len(daily):
+        local_notes.append("Incomplete daily bars skipped (unknown).")
+    return Reading(
+        ticker,
+        weekly,
+        complete,
+        spy,
+        source,
+        last_daily,
+        list(earnings),
+        local_notes,
+        pd.Timestamp(start),
+        dbs,
+        cups,
+        flats,
+        hide,
+        overlap,
+    )
+
+
+def forming_rows(reading):
+    last = reading.complete.Close.iloc[-1]
+    rows = []
+    for c in reading.cups:
+        if c.get("b") is None:
+            rows.append(
+                [
+                    reading.ticker,
+                    f"${c['pivot']:.2f}",
+                    f"${last:.2f}",
+                    f"{(c['pivot']/last-1)*100:.1f}%",
+                    f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
+                    f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
+                    _fmt(c.get("up")),
+                    "; ".join(c["near"]) or "all inside range",
+                ]
+            )
+    return rows
+
+
+def _after_buy(w, cup):
+    b = cup["b"]
+    entry = w.Close.iloc[b]
+    future = w.iloc[b + 1 :]
+    # End the drawdown window at the first new closing high over the buy close.
+    higher = np.flatnonzero(future.Close.to_numpy() > entry)
+    stop = higher[0] + 1 if len(higher) else len(future)
+    fall = min(0.0, (future.Low.iloc[:stop].min() / entry - 1) * 100) if stop else 0.0
+    return (w.Close.iloc[-1] / entry - 1) * 100, fall if math.isfinite(fall) else None
+
+
+def build_report(reading):
+    r, w = reading, reading.complete
+    shown = w.loc[w.index >= r.start]
+    matched = pd.concat(
+        [shown.Close.rename("stock"), r.spy.Close.rename("spy")], axis=1
+    ).dropna()
+    matched = matched.loc[shown.index[0] : shown.index[-1]]
+    if len(matched) >= 2:
+        stock_return = (matched.stock.iloc[-1] / matched.stock.iloc[0] - 1) * 100
+        spy_return = (matched.spy.iloc[-1] / matched.spy.iloc[0] - 1) * 100
+        returns = f"{r.ticker} {stock_return:+.1f}% vs S&P 500 {spy_return:+.1f}%"
+    else:
+        returns = "stock vs S&P 500 unknown (no shared window)"
+    lines = [
+        f"# {r.ticker} — {_date(w.index[-1])}, close ${w.Close.iloc[-1]:.2f}; {returns}",
+        "",
+        "## Forming now",
+        "",
+    ]
+    rows = forming_rows(r)
+    if rows:
+        lines.append(
+            _table(
+                [
+                    "Ticker",
+                    "Pivot",
+                    "Last close",
+                    "Below pivot",
+                    "Cup",
+                    "Handle",
+                    "Prior rise %",
+                    "Book checks",
+                ],
+                rows,
+            )
+        )
+        for c in r.cups:
+            if c.get("b") is None:
+                lines.append(
+                    f"Buy needs a completed weekly close above ${c['pivot']:.2f}; 1.2x volume or more is a supporting sign.\n"
+                )
+                if len(r.weekly) > len(w) and r.weekly.High.iloc[-1] > c["pivot"]:
+                    lines.append(
+                        "above the pivot this week (unfinished, not a buy yet)\n"
+                    )
+    else:
+        lines.append("no cup forming now\n")
+    for f in r.flats:
+        if f["status"] == "forming":
+            lines.append(
+                f"Flat base forming: pivot ${f['pivot']:.2f}, {f['len']} weeks, {f['depth']:.1f}% deep.\n"
+            )
+            lines.append(
+                f"Buy needs a completed weekly close above ${f['pivot']:.2f}; 1.2x volume or more is a supporting sign.\n"
+            )
+    lines.extend(["## Cups found", ""])
+    cup_rows = []
+    for c in sorted(r.cups, key=lambda c: c["i"]):
+        cup_rows.append(
+            [
+                _date(w.index[c["i"]]),
+                _date(w.index[c["j"]]),
+                _date(w.index[c["k"]]),
+                f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
+                f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
+                _date(w.index[c["b"]]) if c.get("b") is not None else "forming",
+                cup_status(c),
+                (
+                    _fmt(c.get("buy_volx")) + "x"
+                    if c.get("buy_volx") is not None
+                    else "n/a"
+                ),
+                "; ".join(c["near"]) or "all inside range",
+            ]
+        )
+    lines.append(
+        _table(
+            [
+                "Left rim",
+                "Bottom",
+                "Right rim",
+                "Cup",
+                "Handle",
+                "Buy week",
+                "Status / pivot",
+                "Buy volume",
+                "Near edge",
+            ],
+            cup_rows,
+        )
+    )
+    for c in sorted(r.cups, key=lambda c: c["i"]):
+        if c.get("b") is not None:
+            change, fall = _after_buy(w, c)
+            lines.append(
+                f"Buy {_date(w.index[c['b']])}: last completed close vs buy close {_fmt(change, sign=True)}%; biggest fall before next closing high {_fmt(fall, sign=True)}%.\n"
+            )
+    lines.extend(["## Other patterns", ""])
+    other = [
+        [
+            "double bottom",
+            _date(d["low1"]),
+            _date(d["low2"]),
+            f"${d['mid']:.2f}",
+            "break",
+            _date(d["break_wk"]),
+        ]
+        for d in r.dbs
+    ]
+    other += [
+        [
+            "flat base",
+            _date(f["start"]),
+            _date(f["end"]),
+            f"${f['pivot']:.2f}",
+            f["status"],
+            _date(w.index[f["brk"]]) if f["brk"] is not None else "n/a",
+        ]
+        for f in r.flats
+    ]
+    lines.append(
+        _table(["Pattern", "Start", "End", "Pivot", "Status", "Break week"], other)
+    )
+    lines.extend(["## Also reads as", ""])
+    lines.extend(
+        [f"- {key[0]} #{key[1]+1}: {note}" for key, note in r.overlap.items()]
+        or ["None."]
+    )
+    lines.extend(["", "## Strength and earnings", ""])
+    relative = (w.Close / r.spy.Close.reindex(w.index)).dropna()
+    if len(relative):
+
+        def change(back):
+            if len(relative) <= back:
+                return "n/a"
+            change = (relative.iloc[-1] / relative.iloc[-1 - back] - 1) * 100
+            direction = "up" if change > 0 else "down" if change < 0 else "unchanged"
+            return f"{direction} {_fmt(change, sign=True)}%"
+
+        lines.append(
+            f"Relative strength now vs 13 weeks ago: {change(13)}; vs 52 weeks ago: {change(52)}.\n"
+        )
+    else:
+        lines.append("Relative strength: n/a (SPY unavailable).\n")
+    earnings = r.earnings[-4:]
+    lines.append(
+        _table(
+            ["Quarter", "Date", "GAAP EPS", "YoY"],
+            [
+                [
+                    f"{e['year']} Q{e['quarter']}",
+                    ("n/a" if pd.isna(e["date"]) else _date(e["date"]))
+                    + (" (filed)" if e["filed"] else ""),
+                    _fmt(e["eps"], 2),
+                    _fmt(e["yoy"], sign=True) + ("%" if e["yoy"] is not None else ""),
+                ]
+                for e in earnings
+            ],
+        )
+    )
+    if any(
+        (e["eps"] is not None and e["eps"] < 0)
+        or (e["yoy"] is not None and abs(e["yoy"]) > 200)
+        for e in earnings
+    ):
+        lines.append("reported GAAP; one-off charges can distort this\n")
+    lines.extend(
+        [
+            "## Data notes",
+            "",
+            f"Price source: {r.source}; last daily bar {_date(r.last_daily)}; {len(r.weekly)} weeks of history.",
+            "Hollow dots labelled (filed) use the 10-Q/10-K filing date when a verified release date is unavailable.",
+        ]
+    )
+    lines.extend(r.notes)
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_chart(reading, output):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.dates as md
+    from matplotlib.patches import Rectangle
+
+    r, w = reading, reading.complete
+    x = r.weekly.loc[r.weekly.index >= r.start]
+    s = r.spy.loc[r.spy.index >= x.index[0]]
+    s = s.loc[s.index <= x.index[-1]]
+    fig, axes = plt.subplots(
+        5,
+        1,
+        figsize=(14, 15),
+        sharex=True,
+        gridspec_kw={"height_ratios": [1.5, 0.7, 3.8, 1.1, 1]},
+    )
+    market, earn, price, volume, relative = axes
+
+    def candles(ax, data):
+        for dt, bar in data.iterrows():
+            color = GREEN if bar.Close >= bar.Open else RED
+            ax.vlines(dt, bar.Low, bar.High, color=color, linewidth=0.8)
+            ax.add_patch(
+                Rectangle(
+                    (md.date2num(dt) - 2, min(bar.Open, bar.Close)),
+                    4,
+                    max(abs(bar.Close - bar.Open), 0.001),
+                    facecolor=color,
+                    edgecolor=color,
+                )
+            )
+        ax.autoscale_view()
+
+    candles(market, s)
+    candles(price, x)
+    market.plot(
+        s.index,
+        r.spy.Close.rolling(40).mean().reindex(s.index),
+        color=ORANGE,
+        linewidth=1,
+        label="40-week average",
+    )
+    market.legend(fontsize=7, loc="upper left")
+    market.set_ylabel("S&P 500 / SPY ($)")
+    for peak, trough, fall in episodes(r.spy.Close):
+        if trough < x.index[0]:
+            continue
+        color = RED if fall <= -0.1 else ORANGE
+        for ax in axes:
+            ax.axvspan(
+                max(peak, x.index[0]), trough, color=color, alpha=0.10, linewidth=0
+            )
+        market.annotate(
+            f"{fall*100:.0f}%",
+            (trough, r.spy.Close.loc[trough]),
+            fontsize=7,
+            color=color,
+        )
+    price.plot(
+        x.index,
+        r.weekly.Close.rolling(10).mean().reindex(x.index),
+        color=ORANGE,
+        linewidth=1,
+        label="10-week average",
+    )
+    ratios = r.weekly.Volume / r.weekly.Volume.shift(1).rolling(10).mean()
+    for dt, bar in x.iterrows():
+        ratio = ratios.loc[dt]
+        edge = "black" if ratio >= 2 else ORANGE if ratio >= 1.2 else "none"
+        volume.bar(
+            dt,
+            bar.Volume / 1e6,
+            width=5,
+            color=GREEN if bar.Close >= bar.Open else RED,
+            edgecolor=edge,
+            linewidth=1.5,
+            alpha=0.65,
+        )
+        if ratio >= 1.2:
+            volume.annotate(
+                f"{ratio:.1f}x",
+                (dt, bar.Volume / 1e6),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                fontsize=6,
+            )
+        if ratio >= 2:
+            price.scatter(
+                [dt], [bar.Low * 0.985], marker="*", color="black", s=50, zorder=5
+            )
+    volume.plot(
+        x.index,
+        r.weekly.Volume.shift(1).rolling(10).mean().reindex(x.index) / 1e6,
+        color=INK,
+        linewidth=0.8,
+        linestyle="--",
+    )
+    volume.set_ylabel("Volume (M)")
+    visible_names, pattern_labels = [], []
+    for ci, c in enumerate(r.cups):
+        if ("cup", ci) in r.hide:
+            continue
+        visible_names.append("cup with handle")
+        dates = [w.index[c[k]] for k in ("i", "j", "k")]
+        values = [w.High.iloc[c["i"]], w.Low.iloc[c["j"]], w.High.iloc[c["k"]]]
+        price.plot(dates, values, color=PURPLE, linestyle=":", linewidth=1)
+        price.scatter(
+            [dates[0], dates[2]], [values[0], values[2]], color=ORANGE, marker="o", s=28
+        )
+        price.scatter([dates[1]], [values[1]], color=ORANGE, marker="^", s=40)
+        end = w.index[c["b"]] if c.get("b") is not None else x.index[-1]
+        price.hlines(
+            c["pivot"], dates[2], end, color=PURPLE, linestyle="--", linewidth=1
+        )
+        low = w.Low.iloc[c["k"] + 1 : c["k"] + c["handle_wk"] + 1].min()
+        price.add_patch(
+            Rectangle(
+                (md.date2num(dates[2]), low),
+                max(4, (end - dates[2]).days),
+                c["pivot"] - low,
+                color=PURPLE,
+                alpha=0.09,
+            )
+        )
+        label = f"CUP #{ci+1}{'*' if c['near'] else ''}: {cup_status(c)}\n{c['cup_wk']} wk, {c['cup_depth']:.1f}% deep; handle {c['handle_wk']} wk"
+        if ("cup", ci) in r.overlap:
+            label += "\n" + r.overlap[("cup", ci)].replace("also reads as:", "also:")
+        if (
+            c.get("b") is None
+            and len(r.weekly) > len(w)
+            and x.High.iloc[-1] > c["pivot"]
+        ):
+            label += "\nabove the pivot this week (unfinished, not a buy yet)"
+        pattern_labels.append(
+            price.annotate(
+                label,
+                (dates[2], c["pivot"]),
+                xytext=(0, 30 + 30 * (ci % 4)),
+                textcoords="offset points",
+                ha="center",
+                fontsize=6.5,
+                color=PURPLE,
+                arrowprops={"arrowstyle": "->", "color": PURPLE},
+                bbox={
+                    "facecolor": "white",
+                    "edgecolor": PURPLE,
+                    "linewidth": 0.5,
+                    "alpha": 0.9,
+                },
+            )
+        )
+    for i, d in enumerate(r.dbs):
+        if ("db", i) in r.hide:
+            continue
+        visible_names.append("double bottom")
+        price.scatter(
+            [d["low1"], d["low2"]],
+            [w.Low.loc[d["low1"]], w.Low.loc[d["low2"]]],
+            marker="^",
+            color=ORANGE,
+            s=40,
+        )
+        price.hlines(
+            d["mid"],
+            d["mid_wk"],
+            d["break_wk"],
+            color=PURPLE,
+            linestyle="--",
+            linewidth=1,
+        )
+        pattern_labels.append(
+            price.annotate(
+                f"Double bottom: BUY ${d['entry']:.2f}\n{volume_label(d['break_vol_x'])}"
+                + (
+                    "\n" + r.overlap[("db", i)].replace("also reads as:", "also:")
+                    if ("db", i) in r.overlap
+                    else ""
+                ),
+                (d["break_wk"], d["entry"]),
+                xytext=(0, -35 - 20 * (i % 3)),
+                textcoords="offset points",
+                ha="center",
+                fontsize=6.5,
+                bbox={"facecolor": "white", "edgecolor": PURPLE, "linewidth": 0.5},
+            )
+        )
+    for i, f in enumerate(r.flats):
+        if ("flat", i) in r.hide:
+            continue
+        visible_names.append("flat base")
+        end = w.index[f["brk"]] if f["brk"] is not None else f["end"]
+        price.add_patch(
+            Rectangle(
+                (md.date2num(f["start"]), f["low"]),
+                max(4, (f["end"] - f["start"]).days),
+                f["pivot"] - f["low"],
+                color="#2f6fb0",
+                alpha=0.1,
+            )
+        )
+        price.hlines(
+            f["pivot"], f["start"], end, color="#2f6fb0", linestyle="--", linewidth=0.9
+        )
+        pattern_labels.append(
+            price.annotate(
+                f"Flat #{i+1}: {f['status']}, pivot ${f['pivot']:.2f}"
+                + (
+                    "\n" + r.overlap[("flat", i)].replace("also reads as:", "also:")
+                    if ("flat", i) in r.overlap
+                    else ""
+                ),
+                (end, f["pivot"]),
+                xytext=(0, -24 - 20 * (i % 3)),
+                textcoords="offset points",
+                ha="center",
+                fontsize=6.5,
+                color="#2f6fb0",
+                bbox={"facecolor": "white", "edgecolor": "#2f6fb0", "linewidth": 0.5},
+            )
+        )
+    relative_values = r.weekly.Close / r.spy.Close.reindex(r.weekly.index)
+    valid_relative = relative_values.dropna()
+    if len(valid_relative):
+        relative.plot(
+            x.index,
+            (relative_values / valid_relative.iloc[0] * 100).reindex(x.index),
+            color=RED,
+            linewidth=1,
+        )
+    relative.set_ylabel("Relative strength\nvs S&P 500")
+    if len(r.weekly) > len(w):
+        for ax in (price, volume):
+            ax.axvspan(
+                x.index[-1] - pd.Timedelta(days=3),
+                x.index[-1] + pd.Timedelta(days=3),
+                color="#777",
+                alpha=0.12,
+            )
+        price.annotate(
+            "unfinished",
+            (x.index[-1], x.Low.iloc[-1]),
+            xytext=(-30, -15),
+            textcoords="offset points",
+            fontsize=7,
+        )
+    visible_eps = [
+        e
+        for e in r.earnings
+        if pd.notna(e["date"])
+        and x.index[0] - pd.Timedelta(days=6) <= e["date"] <= r.last_daily
+    ]
+    for e in visible_eps:
+        pos = min(x.index.searchsorted(e["date"]), len(x) - 1)
+        stamp = x.index[pos]
+        yoy = e["yoy"]
+        value = 0 if yoy is None else np.clip(yoy, -38, 38)
+        color = "#888" if yoy is None else GREEN if yoy >= 0 else RED
+        earn.scatter(
+            [stamp],
+            [value],
+            s=22,
+            facecolors="none" if e["filed"] else color,
+            edgecolors=color,
+            linewidths=1,
+        )
+        label = f"{e['year']} Q{e['quarter']}{' (filed)' if e['filed'] else ''}\n${_fmt(e['eps'], 2)} / {_fmt(yoy, 0, True)}{'%' if yoy is not None else ''}"
+        earn.annotate(
+            label,
+            (stamp, value),
+            xytext=(0, 6 if value >= 0 else -6),
+            textcoords="offset points",
+            ha="center",
+            va="bottom" if value >= 0 else "top",
+            fontsize=5.5,
+            color=color,
+        )
+    if not visible_eps:
+        earn.text(
+            0.5,
+            0.7,
+            "earnings: no data in this window (unknown)",
+            transform=earn.transAxes,
+            ha="center",
+            va="center",
+            color="#888",
+            fontsize=8,
+        )
+    earn.axhline(0, color="#aaa", linewidth=0.5)
+    earn.set_ylim(-100, 100)
+    earn.set_yticks([])
+    earn.set_ylabel("Quarterly EPS\nYoY")
+    earn.set_title(
+        "Hollow (filed) dots use the 10-Q/10-K filing date; n/a means unknown growth.",
+        fontsize=7,
+        loc="left",
+    )
+    price.set_ylabel("Price ($)")
+    price.set_ylim(x.Low.min() * 0.93, x.High.max() * (1.28 if r.cups else 1.12))
+    price.legend(fontsize=7, loc="upper left")
+    title = f"{r.ticker} | {_date(x.index[0])} to {_date(x.index[-1])} | pattern reader + quarterly EPS | {', '.join(sorted(set(visible_names))) or 'no pattern found'}"
+    fig.suptitle(title, fontsize=11, y=0.995)
+    for ax in axes:
+        ax.spines[["top", "right"]].set_visible(False)
+        ax.grid(axis="y", alpha=0.12)
+    axes[-1].xaxis.set_major_locator(md.AutoDateLocator(minticks=6, maxticks=14))
+    axes[-1].xaxis.set_major_formatter(
+        md.ConciseDateFormatter(axes[-1].xaxis.get_major_locator())
+    )
+    axes[-1].set_xlim(
+        x.index[0] - pd.Timedelta(days=7), x.index[-1] + pd.Timedelta(days=25)
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.98))
+    _separate_pattern_labels(fig, price, pattern_labels)
+    fig.savefig(output, dpi=140, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _separate_pattern_labels(fig, ax, labels):
+    """Stagger pattern boxes by their actual rendered size, not just their number."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    placed = []
+    bounds = ax.get_window_extent(renderer)
+    for label in labels:
+        base_x, base_y = label.get_position()
+        selected = None
+        for dy in (0, 24, -24, 48, -48, 72, -72, 96, -96, 120, -120):
+            for dx in (0, -40, 40, -80, 80, -120, 120):
+                label.set_position((base_x + dx, base_y + dy))
+                label.update_positions(renderer)
+                label.update_bbox_position_size(renderer)
+                patch = label.get_bbox_patch()
+                box = (
+                    patch.get_window_extent(renderer)
+                    if patch is not None
+                    else label.get_window_extent(renderer)
+                )
+                if (
+                    box.x0 < bounds.x0
+                    or box.x1 > bounds.x1
+                    or box.y0 < bounds.y0
+                    or box.y1 > bounds.y1
+                ):
+                    continue
+                if not any(
+                    box.expanded(1.03, 1.15).overlaps(other) for other in placed
+                ):
+                    selected = box
+                    break
+            if selected is not None:
+                break
+        if selected is None:
+            label.set_position((base_x, base_y))
+            label.update_positions(renderer)
+            label.update_bbox_position_size(renderer)
+            patch = label.get_bbox_patch()
+            selected = (
+                patch.get_window_extent(renderer)
+                if patch is not None
+                else label.get_window_extent(renderer)
+            )
+        placed.append(selected)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tickers", nargs="+")
+    parser.add_argument("--prices", default="data/price_cache_5y.pkl")
+    parser.add_argument("--eps", default="data/quarterly_eps.csv")
+    parser.add_argument("--out", default="charts")
+    parser.add_argument("--months", type=int, default=60)
+    args = parser.parse_args(argv)
+    if args.months < 1:
+        parser.error("--months must be positive")
+    try:
+        with Path(args.prices).open("rb") as f:
+            prices = pickle.load(f)
+        if not isinstance(prices, dict):
+            raise ValueError("price file must contain a ticker-to-DataFrame dictionary")
+        earnings, notes = load_earnings(args.eps)
+    except (OSError, ValueError, pickle.UnpicklingError, EOFError) as exc:
+        print(f"Cannot read local research files: {exc}")
+        return 1
+    if "SPY" not in prices:
+        print("Cannot chart: SPY is missing from the local price file")
+        return 1
+    output = Path(args.out)
+    output.mkdir(parents=True, exist_ok=True)
+    success, combined = 0, []
+    for ticker in dict.fromkeys(t.upper().strip() for t in args.tickers):
+        if not ticker.replace("-", "").replace(".", "").isalnum():
+            print(f"{ticker}: skipped (invalid ticker)")
+            continue
+        if ticker not in prices:
+            print(f"{ticker}: skipped (missing from local price file)")
+            continue
+        try:
+            reading = read_chart(
+                ticker,
+                prices[ticker],
+                prices["SPY"],
+                earnings.get(ticker, []),
+                args.prices,
+                args.months,
+                notes=notes,
+            )
+            stamp = _date(reading.weekly.index[-1])
+            report = build_report(reading)
+            render_chart(reading, output / f"{ticker}_weekly_{stamp}.png")
+            (output / f"{ticker}_report_{stamp}.md").write_text(
+                report, encoding="utf-8"
+            )
+            print(report)
+            combined.extend(forming_rows(reading))
+            success += 1
+        except (ValueError, TypeError, KeyError, IndexError) as exc:
+            print(f"{ticker}: skipped ({exc})")
+    print("Forming now — all tickers")
+    combined.sort(key=lambda row: abs(float(row[3].removesuffix("%"))))
+    print(
+        _table(
+            [
+                "Ticker",
+                "Pivot",
+                "Last close",
+                "Below pivot",
+                "Cup",
+                "Handle",
+                "Prior rise %",
+                "Flags",
+            ],
+            combined,
+        )
+    )
+    return 0 if success else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
