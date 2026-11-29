@@ -23,8 +23,7 @@ python -m stockwatch.chart_reader PODD [EXR ECL ...] [--prices data/price_cache_
 - **Earnings strip:** from `data/quarterly_eps.csv` (brief 5; if brief 7 is merged use `reported` as the placing date). When `reported` is blank (brief 7 allows that), place the dot on `filed` as a **hollow dot labelled "(filed)"** and say so in the strip's footnote: never drop a quarter silently and never present a filing date as a release date. Before brief 7 is merged every dot is hollow and the footnote says "placed on the 10-Q/10-K filing date". Diluted GAAP EPS per quarter against the same
   quarter a year earlier. YoY is **unknown** (grey, "n/a", never 0) when last year's EPS is zero or negative or missing. Dots clipped at +/-38% on the strip but labelled with the real number.
   Thin line right above the candles.
-- **Output:** `charts/<TICKER>_weekly_<last week date>.png` (add `charts/` to `.gitignore`). Also print a plain-English summary: a table of the cups found (below) and one line
-  "forming now: pivot $X, last close $Y, handle N weeks" when a cup is still forming. Several tickers in one call produce one PNG each and one combined summary.
+- **Output:** `charts/<TICKER>_weekly_<last week date>.png` (add `charts/` to `.gitignore`). Also print and save the report described in the next section. Several tickers in one call produce one PNG each and one combined summary.
 - `matplotlib` is needed (add to the dev requirements if it is not there). Use the `Agg` backend; the command must work with no display.
 
 ## The three patterns
@@ -57,6 +56,29 @@ Five panels, top to bottom: S&P 500 candles with its 40-week average; earnings s
 - Every pattern is labelled on the price panel: marked lows (triangles), rims (dots), dotted cup outline, dashed pivot line, a box with `CUP #n: BUY $x` (or `forming, pivot $x`), size and
   "also: ..." notes. A `*` after the number means a book range is only near its edge. Keep the label short; the details go in the printed table, not the chart. Stagger label heights so they do not overlap.
 - Title says the ticker, the window, "pattern reader + quarterly EPS" and which patterns are marked.
+
+## The report after each chart (same as Claude's)
+
+Each chart comes with a short text report, printed and saved as `charts/<TICKER>_report_<last week date>.md`. It is what the owner gets from Claude after every chart, in plain English, tables first,
+facts only (the program gives no advice and does not rank cups; the owner reads and decides). Sections, in this order:
+
+1. **Headline** (one line): ticker, last completed week, last close, stock vs S&P 500 over the chart window (`APD +7% vs S&P 500 +85%`).
+2. **Forming now** (only when a cup is still forming; otherwise one line "no cup forming now"). Table: pivot, last close, distance to the pivot in %, cup (weeks, % deep), handle (weeks, % deep),
+   prior rise %, book checks ("all inside range" or the near-edge list), and the line "Buy needs a weekly close above $X on 1.2x volume or more". Same for a forming flat base.
+3. **Cups found** (all of them, oldest first). Table: left rim, bottom, right rim (dates), size (weeks, % deep), handle (weeks, % deep), buy week and pivot (or "forming"), buy-week volume
+   against the 10-week average (x), near-edge flags. Then, for each cup with a buy, **what happened after**: close of the last completed week against the buy close in %, and the biggest fall from the
+   buy close before the next high (a plain number, no judgement).
+4. **Other patterns** found (double bottom, flat base): one row each with dates, pivot or buy price and status (`break`, `broke down`, `no breakout`, `forming`).
+5. **Also reads as** notes where patterns overlap.
+6. **Strength and earnings**, two or three lines: the relative-strength line against the S&P 500 now against 13 and 52 weeks ago (up or down, with the numbers); the last four quarters' EPS and YoY
+   (unknown shown as "n/a", dates labelled "(filed)" when `reported` is blank); a warning line when any shown EPS is negative or a YoY swing is beyond +/-200% ("reported GAAP; one-off charges can distort this").
+7. **Data notes**: price source file and its last date, weeks of history, anything skipped and why (never silent).
+
+Keep it short enough to read on a phone: tables, no paragraphs longer than two lines. Wording for statuses and flags is exactly the wording used on the chart. The same report for several tickers is
+printed one after the other, then a final "forming now" table across all of them (ticker, pivot, last close, % below the pivot, weeks, flags) sorted by distance to the pivot.
+
+Test it: for the IEX, PODD and APD fixtures the report must contain the expected rows (compare the cup table against `expected_cups.csv`), the forming-now row for APD (pivot 324.00, 9 weeks, 17.5% deep,
+handle 3 weeks, 8.5% deep, prior rise 37.0%), "no cup forming now" for IEX and PODD, and the after-buy numbers computed from the fixture's closes.
 
 ## Checks
 
