@@ -7,6 +7,11 @@ data/*.bin
 .env
 portfolio.yaml
 
+# Local daily archive, logs, locks and atomic-write leftovers
+data/price_cache_5y.pkl
+data/price_cache_5y.pkl.*
+data/price_cache_5y.log
+
 # Smallcap local exports and optional local Google key files
 smallcap_out/
 *service-account*.json
@@ -14,8 +19,3 @@ smallcap_out/
 # Private local quarterly EPS collection
 data/quarterly_eps.csv
 data/quarterly_eps_unknown.csv
-
-# Local daily archive, logs, locks and atomic-write leftovers
-data/price_cache_5y.pkl
-data/price_cache_5y.pkl.*
-data/price_cache_5y.log
