@@ -10,6 +10,7 @@ Reviews: ChatGPT first, then Claude (`docs/COLLABORATION.md`). The owner merges.
 | `02_bouncing_chip.md` | small | No (display only) |
 | `03_institutions_over_100.md` | small | No (display only) |
 | `04_tape_design.md` | large (3 pull requests) | No (display only) |
+| `05_quarterly_eps.md` | medium | No (new data only) |
 
 Rules that apply to all of them (from `CLAUDE.md`): missing data is "unknown", never 0; plain English, short labels; phone width (390px);
 no keys, ntfy topic, Sheet link or holdings; don't change scoring, signals, verdicts, tier rules or thresholds; tests and pyflakes must pass.
