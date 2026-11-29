@@ -16,11 +16,11 @@ python -m stockwatch.chart_reader PODD [EXR ECL ...] [--prices data/price_cache_
 ```
 
 - **Prices:** the file from brief 6 (`stockwatch/price_cache.py`, `dict[ticker] -> daily Open/High/Low/Close/Volume`, as traded). Build **weekly** candles from the daily bars:
-  Monday to Friday, labelled with the Friday date, Open = first, High = max, Low = min, Close = last, Volume = sum. The current week is kept as it stands on the last saved day.
+  Monday to Friday, labelled with the Friday date, Open = first, High = max, Low = min, Close = last, Volume = sum. An **unfinished week** (its Friday has not passed in New York, per `data.us_session`, and the last saved day is not that Friday) is **shown on the chart as it stands but is never used to confirm anything**: the pattern reader only sees completed weeks. If the unfinished week trades above a pivot, the label says `above the pivot this week (unfinished, not a buy yet)`; it becomes `BUY` only if the week closes above it. Never give a BUY a future Friday date.
   A ticker missing from the file, or with under 60 weeks of history, prints why and is skipped (never charted from zeros or copied bars). If brief 6 is not merged yet, build against the
   fixtures and a small loader that is easy to swap.
 - **S&P 500 panel:** SPY from the same file, weekly candles (fixture `fixtures/SPY_weekly.csv` shows the shape).
-- **Earnings strip:** from `data/quarterly_eps.csv` (brief 5; if brief 7 is merged use `reported` as the placing date, otherwise `filed`). Diluted GAAP EPS per quarter against the same
+- **Earnings strip:** from `data/quarterly_eps.csv` (brief 5; if brief 7 is merged use `reported` as the placing date). When `reported` is blank (brief 7 allows that), place the dot on `filed` as a **hollow dot labelled "(filed)"** and say so in the strip's footnote: never drop a quarter silently and never present a filing date as a release date. Before brief 7 is merged every dot is hollow and the footnote says "placed on the 10-Q/10-K filing date". Diluted GAAP EPS per quarter against the same
   quarter a year earlier. YoY is **unknown** (grey, "n/a", never 0) when last year's EPS is zero or negative or missing. Dots clipped at +/-38% on the strip but labelled with the real number.
   Thin line right above the candles.
 - **Output:** `charts/<TICKER>_weekly_<last week date>.png` (add `charts/` to `.gitignore`). Also print a plain-English summary: a table of the cups found (below) and one line
@@ -37,9 +37,9 @@ Reference code from the working session is in `docs/codex_briefs/08_chart_refere
    The `BOOK` dict holds the bands (fit, then near-edge): cup length 7 to 65 weeks (near 5 to 80); depth 12 to 33% (near 8 to 40%); right rim regained at least 90% of the fall (near 70%);
    right rim above the left rim by at most 8% (near 15%); prior rise at least 30% (near 20%), counted from the lowest low in the 104 weeks before the left rim, shown as unknown when there is
    less than 26 weeks of history; handle 2 to 8 weeks (near 1 to 12); handle drop at most 12% (near 17%); handle low in the upper half of the cup (near: up to 15% of the depth below the mid-point);
-   handle closes above the 10-week average (near: up to 3% below). A pattern with any check outside its near band is rejected.
+   handle closes above the 10-week average (near: up to 3% below). A pattern with any check outside its near band is rejected. **Both ends of each band are inclusive** (exactly 40.0% deep is accepted as near-edge; 40.1% is rejected). The numbers are the owner's; if a test needs a boundary case, use the number as written here.
    **Buy = the first weekly close above the handle high** (the pivot), within 8 weeks of the handle; volume of that week against the previous 10-week average is reported (1.2x or more is the book's
-   good sign) but does not decide whether it is a cup. A cup with no close above the pivot yet is **forming** (no buy). One cup per left rim (the one with the highest pivot before the first buy),
+   good sign) but does not decide whether it is a cup. A cup with no completed weekly close above the pivot yet is **forming** (no buy). One cup per left rim (the one with the highest pivot before the first buy),
    one per right rim.
 2. **Double bottom** (`dbl.py`, constant `P`) and 3. **flat base** (`flat.py`, constant `FLAT`): port unchanged. (The 5 to 16 week gap in `P` is known to be too strict and the owner will
    decide when to change it; do not change it here.)
@@ -62,10 +62,11 @@ Five panels, top to bottom: S&P 500 candles with its 40-week average; earnings s
 
 - Fixtures in `08_chart_reference/fixtures/` (weekly bars for IEX, PODD, APD, MRVL, T, SNAP, plus SPY) and `08_chart_reference/expected_cups.csv`: the cups your port finds on each fixture must match
   the expected file row for row (dates, pivot to the cent, weeks, depth to one decimal, near-edge flags).
-- Unit tests for the bands, with a tiny synthetic series each: a 10% deep cup is accepted and flagged `cup depth`; a 40% deep cup is rejected; right rim 9% above the left is accepted and flagged,
+- Unit tests for the bands, with a tiny synthetic series each: a 10% deep cup is accepted and flagged `cup depth`; exactly 40.0% deep is accepted and flagged, 45% deep is rejected; right rim 9% above the left is accepted and flagged,
   20% above is rejected; handle low under the mid-point by 10% of the depth is accepted and flagged; a handle closing 5% under the 10-week line is rejected; a close above the pivot is the buy, a close
   below keeps it forming; fewer than 26 weeks before the left rim gives prior rise "unknown", not a rejection; a forming cup stays visible when an older cup lies inside it.
 - A test that builds weekly candles from a few weeks of fake daily bars (week boundaries, a short week, the current partial week).
+- Partial week: on a Tuesday the week's candle trades above the pivot; the reader must report **forming** and the unfinished label, not BUY. Then the same week closes below the pivot on Friday: still forming. Then it closes above: BUY, dated that Friday.
 - A smoke test that charts one fixture to a temp folder and checks that the PNG exists.
 - `python -m pytest -q` and `python -m pyflakes stockwatch/*.py dashboard.py tests/*.py` pass. Tests need no network.
 - On the PC after merging: run `python -m stockwatch.chart_reader PODD EXR ECL APD IEX`, and compare by eye with the charts the owner already has in his Drive folder `Study results\Charts`.
