@@ -64,7 +64,7 @@ facts only (the program gives no advice and does not rank cups; the owner reads 
 
 1. **Headline** (one line): ticker, last completed week, last close, stock vs S&P 500 over the chart window (`APD +7% vs S&P 500 +85%`).
 2. **Forming now** (only when a cup is still forming; otherwise one line "no cup forming now"). Table: pivot, last close, distance to the pivot in %, cup (weeks, % deep), handle (weeks, % deep),
-   prior rise %, book checks ("all inside range" or the near-edge list), and the line "Buy needs a weekly close above $X on 1.2x volume or more". Same for a forming flat base.
+   prior rise %, book checks ("all inside range" or the near-edge list), and the line "Buy needs a completed weekly close above $X; 1.2x volume or more is a supporting sign" (the same rule as the chart: BUY is the first completed weekly close above the pivot, volume is reported beside it). Same for a forming flat base.
 3. **Cups found** (all of them, oldest first). Table: left rim, bottom, right rim (dates), size (weeks, % deep), handle (weeks, % deep), buy week and pivot (or "forming"), buy-week volume
    against the 10-week average (x), near-edge flags. Then, for each cup with a buy, **what happened after**: close of the last completed week against the buy close in %, and the biggest fall from the
    buy close before the next high (a plain number, no judgement).
@@ -89,6 +89,7 @@ handle 3 weeks, 8.5% deep, prior rise 37.0%), "no cup forming now" for IEX and P
   below keeps it forming; fewer than 26 weeks before the left rim gives prior rise "unknown", not a rejection; a forming cup stays visible when an older cup lies inside it.
 - A test that builds weekly candles from a few weeks of fake daily bars (week boundaries, a short week, the current partial week).
 - Partial week: on a Tuesday the week's candle trades above the pivot; the reader must report **forming** and the unfinished label, not BUY. Then the same week closes below the pivot on Friday: still forming. Then it closes above: BUY, dated that Friday.
+- **Report and chart agree:** a completed breakout week on 1.0x volume is `BUY` on the chart and in the report, with the volume shown as 1.0x (below the supporting 1.2x sign), never `not a buy` in one and `BUY` in the other.
 - A smoke test that charts one fixture to a temp folder and checks that the PNG exists.
 - `python -m pytest -q` and `python -m pyflakes stockwatch/*.py dashboard.py tests/*.py` pass. Tests need no network.
 - On the PC after merging: run `python -m stockwatch.chart_reader PODD EXR ECL APD IEX`, and compare by eye with the charts the owner already has in his Drive folder `Study results\Charts`.
