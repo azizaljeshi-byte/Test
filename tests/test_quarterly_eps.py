@@ -235,7 +235,7 @@ def test_cli_summary_and_ticker_subset(tmp_path, monkeypatch, capsys):
     data, _ = reference_facts("KO")
     monkeypatch.setattr(qe.sec, "_get", lambda url: data)
     monkeypatch.setattr(qe.sec, "cik_for", lambda ticker: 1)
-    assert qe.main(["--tickers", "KO", "--out", str(tmp_path / "eps.csv")]) == 0
+    assert qe.main(["--tickers", "KO", "--out", str(tmp_path / "eps.csv"), "--text-cache", str(tmp_path / "cache")]) == 0
     text = capsys.readouterr().out
     assert "1/1 tickers with rows" in text and "Q4 derived: 4/4" in text
 
