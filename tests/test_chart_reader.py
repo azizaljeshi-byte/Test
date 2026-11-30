@@ -216,7 +216,7 @@ def test_chart_and_report_share_low_volume_buy_wording(tmp_path, monkeypatch):
     r = reading("IEX")
     r.cups[0]["buy_volx"] = 1.0
     report = reader.build_report(r)
-    assert "BUY $234.62 (low volume 1.0x)" in report
+    assert "BUY $234.62 (light volume 1.0x)" in report
     import matplotlib.axes
 
     annotations = []
@@ -228,7 +228,7 @@ def test_chart_and_report_share_low_volume_buy_wording(tmp_path, monkeypatch):
 
     monkeypatch.setattr(matplotlib.axes.Axes, "annotate", capture)
     reader.render_chart(r, tmp_path / "chart.png")
-    assert any("BUY $234.62 (low volume 1.0x)" in label for label in annotations)
+    assert any("BUY $234.62 (light volume 1.0x)" in label for label in annotations)
     assert (tmp_path / "chart.png").stat().st_size > 1000
 
 
@@ -277,3 +277,40 @@ def test_missing_spy_and_short_history_are_diagnosed(tmp_path, capsys):
     assert "SPY is missing" in capsys.readouterr().out
     with pytest.raises(ValueError, match="under 60 completed weeks"):
         reader.read_chart("APD", fixture("APD").tail(20), fixture("SPY"), now=NOW)
+
+
+def test_cup_flags_and_notes_are_information_not_a_veto():
+    cup = dict(
+        b=5, pivot=10.0, buy_volx=1.5, handle_lows="wedging", tight_wk=4, dry_x=0.5,
+        turn_x=1.6, up_vol_wks=3, down_vol_wks=1, buy_ext=0.08,
+    )
+    assert reader.cup_status(cup).startswith("BUY $10.00 (strong volume 1.5x)")
+    assert reader.cup_flags(cup) == ["WEDGING handle", "tight 4wk", "dry-up", "turn vol", "extended +8%"]
+    notes = " | ".join(reader.cup_notes(cup, "handle fell 20% while the S&P 500 was in a 12% pullback"))
+    assert "wedging handle, the book calls this high risk" in notes
+    assert "tight area: yes (4 weeks" in notes and "buy zone: extended" in notes and "S&P 500 was in a 12% pullback" in notes
+    quiet = dict(b=None, pivot=10.0, handle_lows=None, tight_wk=1, dry_x=None, turn_x=None, buy_ext=None)
+    assert reader.cup_flags(quiet) == []
+    assert "too short to judge" in " ".join(reader.cup_notes(quiet))
+    assert "longest run 1 week)" in " ".join(reader.cup_notes(quiet))
+
+
+def test_buy_zone_marks():
+    assert reader.buy_zone(None) is None
+    assert reader.buy_zone(0.05) == "in the buy zone"
+    assert reader.buy_zone(0.0501) == "extended"
+    assert reader.buy_zone(0.10) == "extended"
+    assert reader.buy_zone(0.1001) == "too late"
+
+
+def test_light_and_strong_volume_labels():
+    assert reader.volume_label(1.19) == "light volume 1.2x"
+    assert reader.volume_label(1.2) == "strong volume 1.2x"
+    assert reader.volume_label(None) == "volume n/a"
+
+
+def test_report_has_cup_notes_and_the_buy_stays():
+    r = reading("IEX")
+    report = reader.build_report(r)
+    assert "## Cup notes" in report and "**Cup #1**" in report
+    assert "BUY $234.62" in report

@@ -22,6 +22,39 @@ BOOK = dict(
 )
 
 
+# Soft reading aids from the book's volume, tightness and handle pages (flags and notes only,
+# never a reason to drop a cup). Each number is a mark for a label, not a hard cut-off.
+READ = dict(
+    wedge_tol=0.01,  # handle lows within 1% under the first handle week's low are flat or rising
+    tight_close=0.015,  # a week closing within 1.5% of the previous close is a tight close
+    tight_weeks=3,  # "several consecutive weeks"
+    dry=0.75,  # lowest of the last three handle weeks at or under this share of the prior 10-week average
+    turn=1.5,  # biggest volume in the four weeks off the cup low, as a multiple of the same average
+    zone=(0.05, 0.10),  # buy close up to 5% over the pivot is in the zone, to 10% extended, beyond too late
+)
+
+
+def handle_lows(lows, tolerance=None):
+    """Book: a handle that wedges up or runs flat along its lows is high risk; a sound one drifts down.
+
+    Needs three handle weeks to judge, so a shorter handle is None (unknown, never a flag).
+    """
+    tolerance = READ["wedge_tol"] if tolerance is None else tolerance
+    lows = list(lows)
+    if len(lows) < 3:
+        return None
+    return "wedging" if min(lows) >= lows[0] * (1 - tolerance) else "drifting down"
+
+
+def tight_run(closes):
+    """Longest run of consecutive weeks closing within the tight band of the previous close."""
+    best = run = 0
+    for prev, now in zip(closes[:-1], closes[1:]):
+        run = run + 1 if abs(now / prev - 1) <= READ["tight_close"] else 0
+        best = max(best, run)
+    return best
+
+
 def _band(v, key):
     (a, b), (c, d) = BOOK[key]
     return 2 if a <= v <= b else 1 if c <= v <= d else 0
@@ -35,6 +68,10 @@ def cups_all(w):
     V = w.Volume.values
     n = len(w)
     MA = w.Close.rolling(10).mean().values
+    VA = w.Volume.rolling(10).mean().shift(1).values  # prior ten-week average volume
+
+    def vx(q):
+        return V[q] / VA[q] if VA[q] == VA[q] and VA[q] > 0 else None
     cands = []
     for k in range(8, n - 1):
         if H[k] != H[max(0, k - 4) : k + 1].max():
@@ -117,6 +154,9 @@ def cups_all(w):
                 near.append(lab[kk])
         if up is None:
             near.append("prior rise unknown (too little history)")
+        hv_x = [x for x in (vx(q) for q in range(max(k + 1, end - 3), end)) if x is not None]
+        turn_x = [x for x in (vx(q) for q in range(j, min(j + 5, k))) if x is not None]
+        weeks = range(i + 1, end)
         cands.append(
             dict(
                 i=i,
@@ -127,6 +167,13 @@ def cups_all(w):
                 cup_depth=d * 100,
                 handle_wk=hl,
                 handle_depth=hd * 100,
+                handle_lows=handle_lows(L[k + 1 : end]),
+                tight_wk=tight_run(list(C[i : end])),
+                dry_x=min(hv_x) if hv_x else None,
+                turn_x=max(turn_x) if turn_x else None,
+                up_vol_wks=sum(1 for q in weeks if C[q] > C[q - 1] and (vx(q) or 0) > 1),
+                down_vol_wks=sum(1 for q in weeks if C[q] < C[q - 1] and (vx(q) or 0) > 1),
+                buy_ext=(C[buy] / H[k] - 1) if buy is not None else None,
                 dry=bool(hv < cv),
                 vol_x=hv / cv,
                 triggered=buy is not None,

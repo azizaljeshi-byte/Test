@@ -236,3 +236,70 @@ def test_unconfirmed_wick_expires_after_retained_eight_week_wait():
     )
     cups = cups_all(pd.concat([weekly, more]))
     assert not any(cup["i"] == 30 and cup["k"] == 42 for cup in cups)
+
+
+def test_handle_lows_rule_from_the_book():
+    from stockwatch.chart_reader_patterns import handle_lows
+
+    assert handle_lows([210, 205, 203, 205]) == "drifting down"
+    assert handle_lows([176, 177.4, 177.3]) == "wedging"  # rising
+    assert handle_lows([21.3, 21.5, 21.2, 21.2]) == "wedging"  # flat inside 1%
+    assert handle_lows([100, 99.0, 100]) == "wedging"  # exactly 1% under is still flat
+    assert handle_lows([100, 98.9, 100]) == "drifting down"
+    assert handle_lows([100, 105]) is None  # under three weeks: unknown, never a flag
+    assert handle_lows([]) is None
+
+
+def test_tight_run_counts_consecutive_tight_closes():
+    from stockwatch.chart_reader_patterns import tight_run
+
+    assert tight_run([100, 100.5, 101, 100.2, 110, 110.5]) == 3
+    assert tight_run([100, 110, 120]) == 0
+    assert tight_run([100]) == 0
+
+
+def _cups_by_buy(tickers):
+    seen = {}
+    for ticker in tickers:
+        weekly = fixture(ticker)
+        for cup in cups_all(weekly):
+            if cup["b"] is not None:
+                seen[(ticker, str(weekly.index[cup["b"]].date()))] = cup
+    return seen
+
+
+def test_wedging_flag_on_the_reference_cups():
+    expected = {
+        ("IEX", "2024-02-02"): "drifting down",
+        ("IEX", "2026-01-09"): "wedging",
+        ("IEX", "2026-06-19"): "drifting down",
+        ("PODD", "2024-11-08"): "drifting down",
+        ("PODD", "2025-01-24"): "wedging",
+        ("APD", "2024-09-27"): "drifting down",
+        ("APD", "2026-04-10"): "wedging",
+        ("MRVL", "2024-03-01"): "drifting down",
+        ("T", "2023-01-06"): "drifting down",
+        ("T", "2024-11-15"): "wedging",
+        ("IEX", "2022-11-25"): None,
+        ("MRVL", "2024-01-12"): None,
+    }
+    seen = _cups_by_buy(["IEX", "PODD", "APD", "MRVL", "T"])
+    for key, value in expected.items():
+        assert seen[key]["handle_lows"] == value, key
+
+
+def test_volume_and_tightness_measures_on_reference_cups():
+    seen = _cups_by_buy(["IEX", "PODD", "T"])
+    cup = seen[("IEX", "2026-01-09")]
+    assert cup["tight_wk"] == 4 and round(cup["dry_x"], 2) == 0.42
+    assert (cup["up_vol_wks"], cup["down_vol_wks"]) == (7, 4)
+    assert round(cup["buy_ext"] * 100, 1) == 0.9
+    assert seen[("PODD", "2025-01-24")]["tight_wk"] == 7
+    assert seen[("T", "2024-11-15")]["tight_wk"] == 6
+    assert round(seen[("PODD", "2023-05-12")]["turn_x"], 1) == 12.0
+
+
+def test_every_cup_has_the_measure_keys():
+    for cup in cups_all(fixture("IEX")):
+        for key in ("handle_lows", "tight_wk", "dry_x", "turn_x", "up_vol_wks", "down_vol_wks", "buy_ext"):
+            assert key in cup
