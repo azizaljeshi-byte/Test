@@ -22,3 +22,5 @@ data/quarterly_eps.csv
 data/quarterly_eps_unknown.csv
 
 data/quarterly_eps.csv.old
+data/quarterly_eps.csv.pre_coverage.old
+data/release_text_cache/

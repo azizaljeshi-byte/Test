@@ -14,8 +14,8 @@ Start with the reference companies:
 ```
 
 Then collect the bundled S&P 500 by omitting --tickers. Rerun the same command to
-resume. Previously verified release dates are reused; use --refresh to verify them
-again. Companyfacts still refreshes to discover newly filed quarters, and
+resume. Previously verified rows are preserved, including their original numeric
+fields and notes; even `--refresh` does not replace them. Companyfacts still refreshes to discover newly filed quarters, and
 unresolved release dates are retried. Failed/no-tag tickers remain in quarterly_eps_unknown.csv and are retried
 on a later run. A failed refresh keeps the old output for that ticker.
 
@@ -114,11 +114,105 @@ to at most four starts per second, with the existing shared SEC slot limit.
 Allow about 45 minutes initially; actual time depends on SEC responses.
 
 On later runs, companyfacts refreshes to discover new quarters, but verified
-quarters keep their release dates and their exhibits are not re-downloaded
-unless `--refresh` is used. If all returned quarters are already verified, the
+quarters keep all their original fields and their exhibits are not re-downloaded.
+If all returned quarters are already verified, the
 submissions request is skipped too (counted in the summary as `skipped`).
 Unresolved quarters are retried. A failed companyfacts
 refresh preserves that ticker's output. The summary includes counts by release
 status and tickers with at least 15 release dates. Check MRVL against the
 committed reference after the first real PC run. Offline tests do not establish
 live SEC coverage or validate the hand-checked reference against live filings.
+
+## Release-date cache and offline checks (brief 9)
+
+The normal collector now accepts `--text-cache DIR`, defaulting to
+`data/release_text_cache/`. Existing cached filings are read without another
+text request. The first cache-building run still needs SEC access; allow the
+owner's observed roughly 2.5 hours for a full universe, depending on responses.
+Previously verified rows need no exhibit download. Keep the cache between runs.
+
+Each accession has a `.txt` excerpt (at most 5,000 visible characters after
+exhibit selection). A companion `.exhibits.json` preserves **each** 99.x exhibit's
+first 5,000 visible characters. This is essential: saving only today's selected
+exhibit would prevent a changed rule from choosing another exhibit offline.
+`submissions/<TICKER>.json` saves the CIK and combined recent/historical candidate
+filing metadata from the last successful submissions read. These are private
+local research files, ignored by Git. Keep custom cache/output directories
+outside tracked files too. Failed or invalid cache entries never establish a
+verified date or a metadata proxy.
+
+After building the cache, these commands make **zero requests**, including no
+CIK-map or companyfacts requests:
+
+```powershell
+python -m stockwatch.quarterly_eps --reverify
+python -m stockwatch.quarterly_eps --reverify --tickers TSLA,KO,AAPL,JPM,XOM
+python -m stockwatch.quarterly_eps --explain TSLA,KO,AAPL,JPM,XOM
+```
+
+Use the same `--out` and `--text-cache` paths as the normal collector if you chose
+custom paths. Missing snapshots are reported, with a nonzero exit, rather than
+downloaded. Run the normal collector to fill them. `--explain` leaves the CSV
+and cache unchanged: it prints accessions, reasons and the first 12 text lines
+for rows that were unresolved in the saved CSV, including candidates which the
+new checks would now verify. `--reverify` checkpoints the date checks under the
+new header, leaving EPS/revenue extraction offline. It does not refresh financial
+facts or discover new quarters. Runtime has not been benchmarked on the owner's
+full cache here; seconds/minutes depend on cache size and disk speed.
+
+Period recognition adds quarter labels (`Q3 2026`, `Q3 FY26`, spelled-out
+quarters and `fourth quarter and full year 2025`), month/year period ends,
+abbreviated months and day-first dates. Labels follow the row's SEC fiscal year,
+not an assumed calendar year. A yearless phrase such as `fiscal third quarter`
+requires an explicit, unique fiscal-year anchor elsewhere in the bounded text;
+the announcement's calendar year alone is insufficient. The first identified
+period must match, comparative-only evidence does not qualify, and a later
+period vetoes the match. Existing explicit period dates retain the three-day
+fiscal-end tolerance. This parser is deliberately conservative; unsupported
+formats stay unknown and are visible in `--explain`.
+
+Opening datelines support full/abbreviated months, day-first dates and wire tags.
+Every available 99.x exhibit is checked; two identifying the target period remain
+ambiguous. Only a verified announcement dateline fills `reported`. `reported_filed`
+and `reported_cover` remain separate metadata.
+
+Two columns are appended without changing existing column order:
+
+| Column | Meaning |
+|---|---|
+| `reported_best` | Verified announcement date, or an explicitly labelled filing/cover proxy, otherwise blank |
+| `reported_basis` | `verified`, `filing_and_cover`, or `none`; always carry this with the date |
+
+`filing_and_cover` requires exactly one item 2.02 filing in the row's window,
+identical filing/cover dates, readable release text, and no contradictory period
+or dateline. Missing network evidence cannot qualify. A different announcement
+date vetoes the proxy even if a period cannot be identified. The 10-Q/10-K `filed`
+column is never used as its source. A reused filing or ambiguous exhibits cannot
+produce an accepted proxy. A proxy does **not** turn `reported_check` into
+`verified` or populate `reported`. The chart reader is unchanged and continues
+to label unavailable verified dates with hollow `(filed)` dots; it does not
+silently consume the new proxy column.
+
+The first upgrade from the brief-7 header makes an exact
+`<name>.pre_coverage.old` backup; the original brief-5 migration still uses
+`<name>.old`. Neither backup is overwritten with different contents. All old
+columns in an already-verified row are retained verbatim (including number
+formatting), and a guard refuses to checkpoint if any changes. The two appended
+columns necessarily extend the CSV row; the regression compares original-column
+CSV bytes, not the longer new physical line. Immutable verified rows are also
+retained if later companyfacts omit them. A conflicting new claim cannot alter
+an existing verified row.
+
+Both collection and re-verification print before/after counts: verified rows,
+tickers with 15 or more verified dates, every check/basis count, usable dates and
+their share, and the zero-change assertion for previously verified rows. The
+85% usable-date share is a coverage **target**, not permission to infer dates.
+Below it, the summary lists remaining reasons for diagnosis.
+
+The supplied real baseline is 9,285 rows, 2,508 verified (27.01%), 90 tickers with
+at least 15 verified dates, with 4,580 `period not identified`, 1,998 `no dateline`,
+143 `ambiguous` and 56 `none`. SEC access and the owner's CSV/cache are unavailable
+in the implementation environment. Real after-counts and the 85% target remain
+unvalidated; synthetic tests do not establish actual coverage. After installing
+the proposed build on the PC, populate the cache with the normal collector and
+paste its coverage summaries plus the five-ticker `--explain` output for review.
