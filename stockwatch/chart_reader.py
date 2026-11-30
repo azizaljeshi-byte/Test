@@ -139,7 +139,83 @@ def load_earnings(path):
 def volume_label(volume):
     if _number(volume) is None:
         return "volume n/a"
-    return f"low volume {volume:.1f}x" if volume < 1.2 else f"{volume:.1f}x vol"
+    return f"light volume {volume:.1f}x" if volume < 1.2 else f"strong volume {volume:.1f}x"
+
+
+def buy_zone(ext):
+    """Book: more than 5% to 10% past the pivot is buying late. A label, never a reason to drop the buy."""
+    if ext is None:
+        return None
+    low, high = patterns.READ["zone"]
+    return "in the buy zone" if ext <= low else "extended" if ext <= high else "too late"
+
+
+def market_notes(reading):
+    """Cups whose handle fell during a marked S&P pullback. A note only; detection is unchanged."""
+    w, out = reading.complete, {}
+    spans = episodes(reading.spy.Close)
+    for ci, c in enumerate(reading.cups):
+        if c["handle_depth"] <= 12:  # inside the book's handle drop
+            continue
+        start = w.index[c["k"] + 1]
+        stop = w.index[min(c["k"] + c["handle_wk"], len(w) - 1)]
+        hit = [(a, b, f) for a, b, f in spans if a <= stop and b >= start]
+        if hit:
+            a, b, f = min(hit, key=lambda e: e[2])
+            out[ci] = (
+                f"handle fell {c['handle_depth']:.1f}% while the S&P 500 was in a {f*100:.0f}% pullback "
+                f"({_date(a)} to {_date(b)}): the drop may come from the market, not the stock"
+            )
+    return out
+
+
+def cup_flags(c, market=False):
+    """Short chart flags for the cup label; the full wording is in the report's cup notes."""
+    flags = []
+    if c.get("handle_lows") == "wedging":
+        flags.append("WEDGING handle")
+    if (c.get("tight_wk") or 0) >= patterns.READ["tight_weeks"]:
+        flags.append(f"tight {c['tight_wk']}wk")
+    if c.get("dry_x") is not None and c["dry_x"] <= patterns.READ["dry"]:
+        flags.append("dry-up")
+    if c.get("turn_x") is not None and c["turn_x"] >= patterns.READ["turn"]:
+        flags.append("turn vol")
+    zone = buy_zone(c.get("buy_ext"))
+    if zone in ("extended", "too late"):
+        flags.append(f"{zone} +{c['buy_ext']*100:.0f}%")
+    if market:
+        flags.append("S&P pullback")
+    return flags
+
+
+def cup_notes(c, market=None):
+    """Plain-English cup notes: information for the reader, never a rejection."""
+    lows = {
+        "wedging": "handle lows are flat or rising: wedging handle, the book calls this high risk",
+        "drifting down": "handle lows drift down, which the book wants",
+    }.get(c.get("handle_lows"), "handle under three weeks: too short to judge the lows")
+    tight = c.get("tight_wk") or 0
+    notes = [
+        lows,
+        (
+            f"tight area: yes ({tight} weeks closing within 1.5% of the previous close)"
+            if tight >= patterns.READ["tight_weeks"]
+            else f"tight area: no (longest run {tight} week{'' if tight == 1 else 's'})"
+        ),
+    ]
+    if c.get("dry_x") is not None:
+        yes = c["dry_x"] <= patterns.READ["dry"]
+        notes.append(f"handle volume dry-up: {'yes' if yes else 'no'} (lowest of the last handle weeks {c['dry_x']:.2f}x the ten-week average)")
+    if c.get("turn_x") is not None:
+        yes = c["turn_x"] >= patterns.READ["turn"]
+        notes.append(f"volume at the turn off the low: {'yes' if yes else 'no'} (peak {c['turn_x']:.2f}x in the four weeks after it)")
+    notes.append(f"up-volume weeks {c.get('up_vol_wks', 0)}, down-volume weeks {c.get('down_vol_wks', 0)} (closes on above-average volume)")
+    zone = buy_zone(c.get("buy_ext"))
+    if zone:
+        notes.append(f"buy zone: {zone} (weekly close {c['buy_ext']*100:+.1f}% from the pivot)")
+    if market:
+        notes.append(market)
+    return notes
 
 
 def cup_status(cup):
@@ -388,6 +464,13 @@ def build_report(reading):
             lines.append(
                 f"Buy {_date(w.index[c['b']])}: last completed close vs buy close {_fmt(change, sign=True)}%; biggest fall before next closing high {_fmt(fall, sign=True)}%.\n"
             )
+    if r.cups:
+        lines.extend(["## Cup notes", ""])
+        market = market_notes(r)
+        for ci, c in enumerate(r.cups):
+            lines.append(f"**Cup #{ci+1}** (left rim {_date(w.index[c['i']])})")
+            lines.extend(f"- {n}" for n in cup_notes(c, market.get(ci)))
+            lines.append("")
     lines.extend(["## Other patterns", ""])
     other = [
         [
@@ -572,6 +655,7 @@ def render_chart(reading, output):
     )
     volume.set_ylabel("Volume (M)")
     visible_names, pattern_labels = [], []
+    market_by_cup = market_notes(r)
     for ci, c in enumerate(r.cups):
         if ("cup", ci) in r.hide:
             continue
@@ -598,6 +682,9 @@ def render_chart(reading, output):
             )
         )
         label = f"CUP #{ci+1}{'*' if c['near'] else ''}: {cup_status(c)}\n{c['cup_wk']} wk, {c['cup_depth']:.1f}% deep; handle {c['handle_wk']} wk"
+        flags = cup_flags(c, ci in market_by_cup)
+        if flags:
+            label += "\n" + " | ".join(flags)
         if ("cup", ci) in r.overlap:
             label += "\n" + r.overlap[("cup", ci)].replace("also reads as:", "also:")
         if (
