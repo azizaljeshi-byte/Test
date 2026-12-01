@@ -1015,7 +1015,7 @@ def render_chart(reading, output):
         loc="left",
     )
     price.set_ylabel("Price ($)")
-    price.set_ylim(x.Low.min() * 0.93, x.High.max() * (1.28 if r.cups else 1.12))
+    price.set_ylim(x.Low.min() * 0.93, x.High.max() * 1.4)
     price.legend(fontsize=7, loc="upper left")
     title = f"{r.ticker} | {_date(x.index[0])} to {_date(x.index[-1])} | pattern reader + quarterly EPS | {', '.join(sorted(set(visible_names))) or 'no pattern found'}"
     fig.suptitle(title, fontsize=11, y=0.995)
@@ -1030,56 +1030,86 @@ def render_chart(reading, output):
         x.index[0] - pd.Timedelta(days=7), x.index[-1] + pd.Timedelta(days=25)
     )
     fig.tight_layout(rect=(0, 0, 1, 0.98))
-    _separate_pattern_labels(fig, price, pattern_labels)
+    _separate_pattern_labels(fig, price, pattern_labels, x)
     fig.savefig(output, dpi=140, bbox_inches="tight")
     plt.close(fig)
 
 
-def _separate_pattern_labels(fig, ax, labels):
-    """Stagger pattern boxes by their actual rendered size, not just their number."""
+def _separate_pattern_labels(fig, ax, labels, bars=None):
+    import matplotlib.dates as md
+
+    """Place pattern boxes where they cover neither other boxes nor candles.
+
+    `bars` is the weekly frame; each candle is treated as an obstacle. If no
+    clear spot exists the box with the least candle cover is used.
+    """
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     placed = []
     bounds = ax.get_window_extent(renderer)
+    candles = []
+    if bars is not None and len(bars):
+        left = ax.transData.transform(
+            np.column_stack([md.date2num(bars.index) - 2.5, bars.Low.to_numpy()])
+        )
+        right = ax.transData.transform(
+            np.column_stack([md.date2num(bars.index) + 2.5, bars.High.to_numpy()])
+        )
+        candles = np.column_stack([left[:, 0], left[:, 1], right[:, 0], right[:, 1]])
+
+    def box_of(label):
+        label.update_positions(renderer)
+        label.update_bbox_position_size(renderer)
+        patch = label.get_bbox_patch()
+        return (
+            patch.get_window_extent(renderer)
+            if patch is not None
+            else label.get_window_extent(renderer)
+        )
+
+    def candle_cover(box):
+        if not len(candles):
+            return 0
+        hit = (
+            (candles[:, 0] < box.x1)
+            & (candles[:, 2] > box.x0)
+            & (candles[:, 1] < box.y1)
+            & (candles[:, 3] > box.y0)
+        )
+        return int(hit.sum())
+
+    offsets = sorted(
+        ((dx, dy) for dy in range(-330, 331, 12) for dx in range(-260, 261, 20)),
+        key=lambda o: (abs(o[0]) * 0.6 + abs(o[1]), o),
+    )
     for label in labels:
         base_x, base_y = label.get_position()
-        selected = None
-        for dy in (0, 24, -24, 48, -48, 72, -72, 96, -96, 120, -120, 150, -150, 180, -180, 210, -210):
-            for dx in (0, -40, 40, -80, 80, -120, 120, -170, 170, -230, 230):
-                label.set_position((base_x + dx, base_y + dy))
-                label.update_positions(renderer)
-                label.update_bbox_position_size(renderer)
-                patch = label.get_bbox_patch()
-                box = (
-                    patch.get_window_extent(renderer)
-                    if patch is not None
-                    else label.get_window_extent(renderer)
-                )
-                if (
-                    box.x0 < bounds.x0
-                    or box.x1 > bounds.x1
-                    or box.y0 < bounds.y0
-                    or box.y1 > bounds.y1
-                ):
-                    continue
-                if not any(
-                    box.expanded(1.03, 1.15).overlaps(other) for other in placed
-                ):
-                    selected = box
-                    break
-            if selected is not None:
+        best, best_key = None, None
+        for dx, dy in offsets:
+            label.set_position((base_x + dx, base_y + dy))
+            box = box_of(label)
+            if (
+                box.x0 < bounds.x0
+                or box.x1 > bounds.x1
+                or box.y0 < bounds.y0
+                or box.y1 > bounds.y1
+            ):
+                continue
+            if any(box.expanded(1.03, 1.15).overlaps(o) for o in placed):
+                continue
+            cover = candle_cover(box)
+            key = (cover, abs(dx) * 0.6 + abs(dy))
+            if best_key is None or key < best_key:
+                best, best_key = (dx, dy, box), key
+            if cover == 0:
                 break
-        if selected is None:
+        if best is None:
             label.set_position((base_x, base_y))
-            label.update_positions(renderer)
-            label.update_bbox_position_size(renderer)
-            patch = label.get_bbox_patch()
-            selected = (
-                patch.get_window_extent(renderer)
-                if patch is not None
-                else label.get_window_extent(renderer)
-            )
-        placed.append(selected)
+            best = (0, 0, box_of(label))
+        else:
+            label.set_position((base_x + best[0], base_y + best[1]))
+            box_of(label)
+        placed.append(best[2])
 
 
 def main(argv=None):
