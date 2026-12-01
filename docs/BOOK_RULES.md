@@ -4,7 +4,7 @@ Read this before every chart test or pattern change. It is the single place for 
 
 ## How we work
 - Follow the book strictly. Never invent rules from hindsight. A first entry needs confirmation (a breakout) first.
-- The book's numbers are soft: flag a pattern that is just outside a range, do not reject it (the code still rejects past the near band; see open items).
+- The book's numbers are soft: flag a pattern that is just outside a range, do not reject it. The near-edge bands do that job; keep them until outcomes say otherwise (see open items).
 - Notes and flags are information only. They never remove a cup and never change BUY.
 - Test one stock at a time. Few words, tables, plain English; the owner reads on a phone.
 - Name tasks Codex could take. Pull requests go through branches; the owner merges.
@@ -84,7 +84,7 @@ Quarterly EPS year over year. A solid dot uses a verified release date; a hollow
 - "Wide and erratic" warning: held until it can be tested against outcomes.
 
 ## Open items
-- Detection still drops a pattern outside the near band; the owner wants soft bands. Decide how to show those.
+- Near-edge bands: kept as they are (decided 1 Dec 2026). They reproduce all 25 reference cups; narrowing each limit by about 10% lost 10 of 25. Revise a band only when test outcomes show near-edge cups do worse. A cup past the near edge is still dropped silently.
 - Double-bottom gap of 5 to 16 weeks is known to be too strict; the owner decides when to change it.
 - Whether to flag cups with a 17% to 30% handle drop that overlap a market pullback, or keep the note only.
 - Earnings release dates: about 65% usable; brief for the rest depends on `--explain` output.
