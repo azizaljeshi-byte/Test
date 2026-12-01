@@ -18,6 +18,16 @@ Read this before every chart test or pattern change. It is the single place for 
 - Volume: 1.2x or more of the previous 10-week average gets an orange edge and the ratio; 2x or more gets a black edge and a star.
 - Every pattern is labelled on the chart: marked lows, rims, dashed pivot line, a boxed note `BUY $x` or `forming, pivot $x`, size, and "also: ..." where patterns overlap. `*` means a range is only near its edge.
 
+## Pattern status
+| Pattern | Status |
+|---|---|
+| Cup with handle | Closed 1 Dec 2026: rules, notes, tests and 10-week note done |
+| Double bottom | Next to review against the book; gap limit open |
+| Flat base | Next after the double bottom |
+| Others (4 or 5 more) | Not started; owner supplies the book pages |
+
+One pattern at a time: finish and close a pattern before starting the next. Each pattern gets a section here, a detector with tests on reference examples, a chart label, and a line in the overlap order.
+
 ## Cup with handle
 | Check | In range | Near edge (flagged) |
 |---|---|---|
@@ -47,6 +57,12 @@ Read this before every chart test or pattern change. It is the single place for 
 | Buy zone | Buy close up to 5% over the pivot = in the buy zone; 5% to 10% = extended; over 10% = too late |
 | Market note | Handle fell more than 12% while an S&P 500 pullback was marked: say the drop may come from the market |
 | 10-week line | Forming cups only: last close above, right around (within 2%) or below the 10-week average; "same area as pivot" when the average sits at the pivot. A note, not a buy or add rule |
+
+## 10-week line (every pattern)
+- The 10-week average is drawn on the price panel for every chart.
+- For any forming pattern, the report says whether the last completed close is above, right around (within 2%) or below the 10-week average. When the average sits at the pivot (within 2%), it says "same area as pivot" and only the pivot note applies.
+- Book source: the Stop & Shop 1982 page shows adds on big volume and on the 1st and 2nd pullback to the 10-week line after a buy. We only show where price sits against the line. No add rule, no buy on a pullback.
+- Inside the cup rules the 10-week line is also the handle check: handle closes above it (near edge up to 3% below).
 
 ## Double bottom
 Constant `P`: low points confirmed over 3 weeks each side; second low within 5% of the first; the two lows 5 to 16 weeks apart; the middle peak at least 8% above them; a decline of 15% or more before the first low (26-week lookback); the break is the first close above the middle peak within 12 weeks; a third, lower low breaks the W.
