@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import chart_groups
+from . import chart_html
 from . import chart_reader_patterns as patterns
 
 NY = ZoneInfo("America/New_York")
@@ -1114,7 +1115,7 @@ def main(argv=None):
         closes = chart_groups.close_matrix(prices)
     except (ValueError, TypeError, KeyError):
         closes = None
-    success, combined = 0, []
+    success, combined, pages = 0, [], []
     for ticker in dict.fromkeys(t.upper().strip() for t in args.tickers):
         if not ticker.replace("-", "").replace(".", "").isalnum():
             print(f"{ticker}: skipped (invalid ticker)")
@@ -1141,6 +1142,15 @@ def main(argv=None):
             (output / f"{ticker}_report_{stamp}.md").write_text(
                 report, encoding="utf-8"
             )
+            png = output / f"{ticker}_weekly_{stamp}.png"
+            page = output / f"{ticker}_{stamp}.html"
+            page.write_text(
+                chart_html.build_page(
+                    ticker, report, png.read_bytes() if png.exists() else None
+                ),
+                encoding="utf-8",
+            )
+            pages.append((ticker, page.name, f"week of {stamp}"))
             print(report)
             combined.extend(forming_rows(reading))
             success += 1
@@ -1148,8 +1158,7 @@ def main(argv=None):
             print(f"{ticker}: skipped ({exc})")
     print("Forming now — all tickers")
     combined.sort(key=lambda row: abs(float(row[3].removesuffix("%"))))
-    print(
-        _table(
+    forming_table = _table(
             [
                 "Ticker",
                 "Pivot",
@@ -1164,7 +1173,13 @@ def main(argv=None):
             ],
             combined,
         )
-    )
+    print(forming_table)
+    if pages:
+        (output / "index.html").write_text(
+            chart_html.build_index(pages, forming_table if combined else ""),
+            encoding="utf-8",
+        )
+        print(f"Open {output / 'index.html'} (or a ticker's .html file) in a browser.")
     return 0 if success else 1
 
 
