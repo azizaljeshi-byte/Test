@@ -303,3 +303,11 @@ def test_every_cup_has_the_measure_keys():
     for cup in cups_all(fixture("IEX")):
         for key in ("handle_lows", "tight_wk", "dry_x", "turn_x", "up_vol_wks", "down_vol_wks", "buy_ext"):
             assert key in cup
+
+
+def test_cup_and_saucer_are_one_pattern_with_two_names():
+    from stockwatch.chart_reader_patterns import cup_name
+
+    assert cup_name(39) == "cup with handle"
+    assert cup_name(40) == "saucer with handle"
+    assert cup_name(75) == "saucer with handle"
