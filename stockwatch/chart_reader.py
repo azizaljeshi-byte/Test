@@ -170,6 +170,11 @@ def market_notes(reading):
     return out
 
 
+def cup_word(c):
+    """Cup or Saucer, by cup length (label only; same pattern and rules)."""
+    return "Saucer" if patterns.cup_name(c.get("cup_wk", 0)) == "saucer with handle" else "Cup"
+
+
 def cup_flags(c, market=False):
     """Short chart flags for the cup label; the full wording is in the report's cup notes."""
     flags = []
@@ -450,6 +455,7 @@ def build_report(reading):
     for c in sorted(r.cups, key=lambda c: c["i"]):
         cup_rows.append(
             [
+                cup_word(c),
                 _date(w.index[c["i"]]),
                 _date(w.index[c["j"]]),
                 _date(w.index[c["k"]]),
@@ -468,6 +474,7 @@ def build_report(reading):
     lines.append(
         _table(
             [
+                "Type",
                 "Left rim",
                 "Bottom",
                 "Right rim",
@@ -491,7 +498,7 @@ def build_report(reading):
         lines.extend(["## Cup notes", ""])
         market = market_notes(r)
         for ci, c in enumerate(r.cups):
-            lines.append(f"**Cup #{ci+1}** (left rim {_date(w.index[c['i']])})")
+            lines.append(f"**{cup_word(c)} #{ci+1}** (left rim {_date(w.index[c['i']])})")
             lines.extend(f"- {n}" for n in cup_notes(c, market.get(ci)))
             lines.append("")
     lines.extend(["## Other patterns", ""])
@@ -682,7 +689,7 @@ def render_chart(reading, output):
     for ci, c in enumerate(r.cups):
         if ("cup", ci) in r.hide:
             continue
-        visible_names.append("cup with handle")
+        visible_names.append(patterns.cup_name(c["cup_wk"]))
         dates = [w.index[c[k]] for k in ("i", "j", "k")]
         values = [w.High.iloc[c["i"]], w.Low.iloc[c["j"]], w.High.iloc[c["k"]]]
         price.plot(dates, values, color=PURPLE, linestyle=":", linewidth=1)
@@ -704,7 +711,7 @@ def render_chart(reading, output):
                 alpha=0.09,
             )
         )
-        label = f"CUP #{ci+1}{'*' if c['near'] else ''}: {cup_status(c)}\n{c['cup_wk']} wk, {c['cup_depth']:.1f}% deep; handle {c['handle_wk']} wk"
+        label = f"{cup_word(c).upper()} #{ci+1}{'*' if c['near'] else ''}: {cup_status(c)}\n{c['cup_wk']} wk, {c['cup_depth']:.1f}% deep; handle {c['handle_wk']} wk"
         flags = cup_flags(c, ci in market_by_cup)
         if flags:
             label += "\n" + " | ".join(flags)

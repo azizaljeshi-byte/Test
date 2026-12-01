@@ -30,8 +30,14 @@ READ = dict(
     tight_weeks=3,  # "several consecutive weeks"
     dry=0.75,  # lowest of the last three handle weeks at or under this share of the prior 10-week average
     turn=1.5,  # biggest volume in the four weeks off the cup low, as a multiple of the same average
+    saucer_weeks=40,  # owner's working split (not from the book): a cup this long or longer is named a saucer with handle
     zone=(0.05, 0.10),  # buy close up to 5% over the pivot is in the zone, to 10% extended, beyond too late
 )
+
+
+def cup_name(weeks):
+    """Same pattern, two names: the book calls the wider, shallower version a saucer with handle. Label only."""
+    return "saucer with handle" if weeks >= READ["saucer_weeks"] else "cup with handle"
 
 
 def handle_lows(lows, tolerance=None):
@@ -441,6 +447,7 @@ def resolve(w, start=None):
             dict(
                 key=("cup", number),
                 kind="cup with handle",
+                name=cup_name(row["k"] - row["i"]),
                 start=ix[row["i"]],
                 end=ix[end],
                 forming=not row["triggered"],
@@ -492,7 +499,7 @@ def resolve_overlaps(items):
             if intersection <= 0 or intersection / shorter < threshold:
                 continue
             hidden.add(second["key"])
-            label = second["kind"]
+            label = second.get("name", second["kind"])
             if first["kind"] == second["kind"]:
                 label = (
                     "a longer "

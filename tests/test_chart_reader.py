@@ -331,3 +331,26 @@ def test_forming_rows_carry_the_ten_week_note():
     rows = reader.forming_rows(r)
     assert rows and rows[-1][-1].split(" (")[0] in {"above", "below", "right around", "same area as pivot"}
     assert "vs 10-week line" in reader.build_report(r)
+
+
+def test_wide_cups_are_named_saucer_in_report_and_chart(tmp_path, monkeypatch):
+    r = reading("IEX")
+    r.cups[0]["cup_wk"] = 41
+    report = reader.build_report(r)
+    assert "**Saucer #1**" in report and "| Saucer |" in report
+    r.cups[0]["cup_wk"] = 39
+    assert "**Cup #1**" in reader.build_report(r)
+    assert reader.cup_word(dict(cup_wk=40)) == "Saucer" and reader.cup_word(dict()) == "Cup"
+    import matplotlib.axes
+
+    labels = []
+    original = matplotlib.axes.Axes.annotate
+
+    def capture(self, text, *args, **kwargs):
+        labels.append(text)
+        return original(self, text, *args, **kwargs)
+
+    monkeypatch.setattr(matplotlib.axes.Axes, "annotate", capture)
+    r.cups[0]["cup_wk"] = 41
+    reader.render_chart(r, tmp_path / "c.png")
+    assert any(label.startswith("SAUCER #1") for label in labels)
