@@ -120,6 +120,8 @@ def compute(prices, cutoff, universe=None):
             row["industry_top"] = [(x, rs[x]) for x in peers[:3]]
             row["industry_ret"] = (_mean(ret13, peers), _mean(ret52, peers))
             row["spy_ret"] = spy_ret
+            row["versus"] = [(x, rs[x], ret13.get(x), ret52.get(x)) for x in peers[:3]]
+            row["self_ret"] = (ret13.get(t), ret52.get(t))
             if industry in group_rank:
                 row.update(group_rank=group_rank[industry], group_n=len(group_rank))
         out[t] = row
@@ -149,7 +151,19 @@ def report_lines(g):
     rows.append(("Accumulation/distribution (A best, 13 weeks)", g["ad"] or "unknown (under 13 weeks of volume)"))
     out = ["## Group and strength", "", "| Item | Value |", "| --- | --- |"]
     out += [f"| {a} | {b} |" for a, b in rows]
-    return out + [""]
+    out.append("")
+    if g.get("versus"):
+        s13, s52 = g.get("spy_ret", (None, None))
+        i13, i52 = g["industry_ret"]
+        me13, me52 = g.get("self_ret", (None, None))
+        out += ["## Versus the industry leaders", "", "| | Strength | 13 weeks | 52 weeks |", "| --- | --- | --- | --- |"]
+        out.append(f"| **This stock** | {g['rs']} | {_pct(me13)} | {_pct(me52)} |")
+        for t, r, a, b in g["versus"]:
+            out.append(f"| {t} (leader) | {r} | {_pct(a)} | {_pct(b)} |")
+        out.append(f"| Industry average | | {_pct(i13)} | {_pct(i52)} |")
+        out.append(f"| S&P 500 | | {_pct(s13)} | {_pct(s52)} |")
+        out.append("")
+    return out
 
 
 def close_matrix(prices):

@@ -99,3 +99,15 @@ def test_top_of_industry_and_industry_performance():
     assert row["spy_ret"][0] is not None
     text = "\n".join(g.report_lines(row))
     assert "Top of industry" in text and "Industry performance" in text
+
+
+def test_versus_leaders_table():
+    prices = {"SPY": frame(0.0005)}
+    uni = {}
+    for i in range(4):
+        prices[f"A{i}"] = frame(0.0002 * (i + 1))
+        uni[f"A{i}"] = ("Tech", "Software")
+    row = g.compute(prices, "2026-12-01", universe=uni)["A0"]
+    text = "\n".join(g.report_lines(row))
+    assert "## Versus the industry leaders" in text
+    assert "| **This stock** |" in text and "A3 (leader)" in text and "S&P 500 |" in text
