@@ -152,7 +152,7 @@ def test_report_fixture_rows_and_forming_details(ticker):
         assert "3 wk / 8.5%" in text
         assert "37.0" in text
     else:
-        assert "no cup forming now" in text
+        assert not [c for c in r.cups if c.get("b") is None]  # any forming row is a double bottom
     for c in r.cups:
         if c.get("b") is not None:
             change = (
@@ -329,7 +329,7 @@ def test_ten_week_position_is_a_note_with_pivot_overlap():
 def test_forming_rows_carry_the_ten_week_note():
     r = reading("APD")
     rows = reader.forming_rows(r)
-    assert rows and rows[-1][-1].split(" (")[0] in {"above", "below", "right around", "same area as pivot"}
+    assert rows and rows[-1][-2].split(" (")[0] in {"above", "below", "right around", "same area as pivot"}
     assert "vs 10-week line" in reader.build_report(r)
 
 
@@ -354,3 +354,38 @@ def test_wide_cups_are_named_saucer_in_report_and_chart(tmp_path, monkeypatch):
     r.cups[0]["cup_wk"] = 41
     reader.render_chart(r, tmp_path / "c.png")
     assert any(label.startswith("SAUCER #1") for label in labels)
+
+
+def _db(**extra):
+    d = dict(
+        low2_vs_low1=-1.5, c_vs_a=-8.0, handle_wk=3, handle_depth=5.0, handle_lows="wedging", dry1=0.5, dry2=0.9,
+        turn_x=1.8, tight_wk=3, up_vol_wks=4, down_vol_wks=2, buy_ext=0.07, pivot=50.0, pivot_kind="handle high", near=[],
+    )
+    d.update(extra)
+    return d
+
+
+def test_double_bottom_notes_and_flags_are_information_only():
+    notes = " | ".join(reader.db_notes(_db()))
+    assert "pivot $50.00 (handle high)" in notes and "undercut, which the book expects" in notes
+    assert "8.0% below the left peak" in notes and "handle 3 weeks, 5.0% down" in notes and "wedging" in notes
+    assert "dry-up at the first low: yes" in notes and "second low: no" in notes
+    assert "turn off the second low: yes" in notes and "buy zone: extended" in notes
+    assert reader.db_flags(_db()) == ["handle 3wk", "WEDGING handle", "dry-up", "turn vol", "tight 3wk", "extended +7%"]
+    no_undercut = " | ".join(reader.db_notes(_db(low2_vs_low1=1.2, handle_wk=0, handle_lows=None)))
+    assert "no undercut" in no_undercut and "almost double bottom" in no_undercut and "no handle" in no_undercut
+    assert reader.db_flags(_db(low2_vs_low1=1.2))[0] == "NO UNDERCUT"
+
+
+def test_report_and_forming_rows_include_forming_double_bottoms_and_strength():
+    r = reading("PODD")
+    forming = [d for d in r.dbs if d.get("forming")]
+    assert forming
+    rows = reader.forming_rows(r)
+    assert any(str(row[4]).startswith("double bottom") for row in rows)
+    r.strength = {r.complete.index[-1]: 77}
+    report = reader.build_report(r)
+    assert "## Double bottom notes" in report and "Strength rating" in report
+    assert reader.strength_at(r, r.complete.index[-1]) == "77"
+    assert reader.strength_at(r, pd.Timestamp("1999-01-01")) == "unknown"
+    assert any(row[-1] == "77" for row in reader.forming_rows(r))

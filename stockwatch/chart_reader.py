@@ -175,6 +175,88 @@ def cup_word(c):
     return "Saucer" if patterns.cup_name(c.get("cup_wk", 0)) == "saucer with handle" else "Cup"
 
 
+def strength_at(reading, when):
+    """Strength rating (1 to 99) in the week of `when`, from the full price file; unknown when not computed."""
+    value = (reading.strength or {}).get(pd.Timestamp(when))
+    return str(value) if value is not None else "unknown"
+
+
+def pattern_dates(reading):
+    """Weeks at which a rating is wanted: each buy or break week, plus the last completed week."""
+    w = reading.complete
+    dates = {w.index[-1]}
+    for c in reading.cups:
+        dates.add(w.index[c["b"]] if c.get("b") is not None else w.index[-1])
+    for d in reading.dbs:
+        dates.add(d["break_wk"] if d.get("break_wk") is not None else w.index[-1])
+    for f in reading.flats:
+        dates.add(w.index[f["brk"]] if f.get("brk") is not None else w.index[-1])
+    return sorted(dates)
+
+
+def db_flags(d):
+    """Short chart flags for a double bottom; the full wording is in the report's double-bottom notes."""
+    flags = []
+    if d["low2_vs_low1"] > 0:
+        flags.append("NO UNDERCUT")
+    if d.get("handle_wk"):
+        flags.append(f"handle {d['handle_wk']}wk")
+        if d.get("handle_lows") == "wedging":
+            flags.append("WEDGING handle")
+    dry = [v for v in (d.get("dry1"), d.get("dry2")) if v is not None]
+    if dry and min(dry) <= patterns.READ["dry"]:
+        flags.append("dry-up")
+    if d.get("turn_x") is not None and d["turn_x"] >= patterns.READ["turn"]:
+        flags.append("turn vol")
+    if (d.get("tight_wk") or 0) >= patterns.READ["tight_weeks"]:
+        flags.append(f"tight {d['tight_wk']}wk")
+    zone = buy_zone(d.get("buy_ext"))
+    if zone and zone != "in the buy zone":
+        flags.append(f"{zone} {d['buy_ext']*100:+.0f}%")
+    return flags
+
+
+def db_notes(d):
+    """Plain-English double-bottom notes: information only, never a rejection."""
+    gap = d["low2_vs_low1"]
+    if gap < 0:
+        second = f"second low {abs(gap):.1f}% below the first: undercut, which the book expects (a shakeout)"
+    elif gap > 0:
+        second = f"second low {gap:.1f}% above the first: no undercut; the book calls this an almost double bottom, more failure-prone"
+    else:
+        second = "second low matches the first"
+    notes = [
+        f"pivot ${d['pivot']:.2f} ({d['pivot_kind']})",
+        second,
+        f"middle peak {abs(d['c_vs_a']):.1f}% {'below' if d['c_vs_a'] <= 0 else 'above'} the left peak (the book: a little below)",
+    ]
+    if d.get("handle_wk"):
+        lows = {"wedging": ", lows flat or rising: wedging, high risk", "drifting down": ", lows drift down"}.get(d.get("handle_lows"), "")
+        notes.append(f"handle {d['handle_wk']} weeks, {d['handle_depth']:.1f}% down{lows}")
+    else:
+        notes.append("no handle (the book: not essential)")
+    for label, key in (("first", "dry1"), ("second", "dry2")):
+        if d.get(key) is not None:
+            yes = d[key] <= patterns.READ["dry"]
+            notes.append(f"volume dry-up at the {label} low: {'yes' if yes else 'no'} (lowest week {d[key]:.2f}x the ten-week average)")
+    if d.get("turn_x") is not None:
+        yes = d["turn_x"] >= patterns.READ["turn"]
+        notes.append(f"volume at the turn off the second low: {'yes' if yes else 'no'} (peak {d['turn_x']:.2f}x in the four weeks after it)")
+    tight = d.get("tight_wk") or 0
+    notes.append(
+        f"tight area: yes ({tight} weeks closing within 1.5% of the previous close)"
+        if tight >= patterns.READ["tight_weeks"]
+        else f"tight area: no (longest run {tight} week{'' if tight == 1 else 's'})"
+    )
+    notes.append(f"up-volume weeks {d.get('up_vol_wks', 0)}, down-volume weeks {d.get('down_vol_wks', 0)} (closes on above-average volume)")
+    zone = buy_zone(d.get("buy_ext"))
+    if zone:
+        notes.append(f"buy zone: {zone} (weekly close {d['buy_ext']*100:+.1f}% from the pivot)")
+    if d["near"]:
+        notes.append("outside or near the edge of the cup's bands: " + "; ".join(d["near"]))
+    return notes
+
+
 def cup_flags(c, market=False):
     """Short chart flags for the cup label; the full wording is in the report's cup notes."""
     flags = []
@@ -286,6 +368,7 @@ class Reading:
     hide: set
     overlap: dict
     groups: dict | None = None
+    strength: dict | None = None
 
 
 def read_chart(
@@ -377,6 +460,23 @@ def forming_rows(reading):
                     _fmt(c.get("up")),
                     "; ".join(c["near"]) or "all inside range",
                     ten_week_position(last, average, c["pivot"]),
+                    strength_at(reading, reading.complete.index[-1]),
+                ]
+            )
+    for d in reading.dbs:
+        if d.get("forming"):
+            rows.append(
+                [
+                    reading.ticker,
+                    f"${d['pivot']:.2f}",
+                    f"${last:.2f}",
+                    f"{(d['pivot']/last-1)*100:.1f}%",
+                    f"double bottom {d['base_wk']} wk / {d['depth']:.1f}%",
+                    f"{d['handle_wk']} wk / {d['handle_depth']:.1f}%" if d.get("handle_wk") else "none",
+                    "n/a",
+                    "; ".join(d["near"]) or "all inside range",
+                    ten_week_position(last, average, d["pivot"]),
+                    strength_at(reading, reading.complete.index[-1]),
                 ]
             )
     return rows
@@ -427,6 +527,7 @@ def build_report(reading):
                     "Prior rise %",
                     "Book checks",
                     "vs 10-week line",
+                    "Strength rating",
                 ],
                 rows,
             )
@@ -469,6 +570,7 @@ def build_report(reading):
                     else "n/a"
                 ),
                 "; ".join(c["near"]) or "all inside range",
+                strength_at(r, w.index[c["b"]] if c.get("b") is not None else w.index[-1]),
             ]
         )
     lines.append(
@@ -484,6 +586,7 @@ def build_report(reading):
                 "Status / pivot",
                 "Buy volume",
                 "Near edge",
+                "Strength rating",
             ],
             cup_rows,
         )
@@ -501,15 +604,22 @@ def build_report(reading):
             lines.append(f"**{cup_word(c)} #{ci+1}** (left rim {_date(w.index[c['i']])})")
             lines.extend(f"- {n}" for n in cup_notes(c, market.get(ci)))
             lines.append("")
+    if r.dbs:
+        lines.extend(["## Double bottom notes", ""])
+        for di, d in enumerate(r.dbs):
+            lines.append(f"**Double bottom #{di+1}** (left peak {_date(d['a_wk'])}, lows {_date(d['low1'])} and {_date(d['low2'])})")
+            lines.extend(f"- {n}" for n in db_notes(d))
+            lines.append("")
     lines.extend(["## Other patterns", ""])
     other = [
         [
             "double bottom",
             _date(d["low1"]),
             _date(d["low2"]),
-            f"${d['mid']:.2f}",
-            "break",
-            _date(d["break_wk"]),
+            f"${d['pivot']:.2f}",
+            d["status"],
+            _date(d["break_wk"]) if d.get("break_wk") is not None else "n/a",
+            strength_at(r, d["break_wk"] if d.get("break_wk") is not None else w.index[-1]),
         ]
         for d in r.dbs
     ]
@@ -521,11 +631,12 @@ def build_report(reading):
             f"${f['pivot']:.2f}",
             f["status"],
             _date(w.index[f["brk"]]) if f["brk"] is not None else "n/a",
+            strength_at(r, w.index[f["brk"]] if f["brk"] is not None else w.index[-1]),
         ]
         for f in r.flats
     ]
     lines.append(
-        _table(["Pattern", "Start", "End", "Pivot", "Status", "Break week"], other)
+        _table(["Pattern", "Start", "End", "Pivot", "Status", "Break week", "Strength rating"], other)
     )
     lines.extend(["## Also reads as", ""])
     lines.extend(
@@ -715,6 +826,7 @@ def render_chart(reading, output):
         flags = cup_flags(c, ci in market_by_cup)
         if flags:
             label += "\n" + " | ".join(flags)
+        label += "\nstrength " + strength_at(r, w.index[c["b"]] if c.get("b") is not None else w.index[-1])
         if ("cup", ci) in r.overlap:
             label += "\n" + r.overlap[("cup", ci)].replace("also reads as:", "also:")
         if (
@@ -745,6 +857,14 @@ def render_chart(reading, output):
         if ("db", i) in r.hide:
             continue
         visible_names.append("double bottom")
+        end = d["break_wk"] if d.get("break_wk") is not None else x.index[-1]
+        price.plot(
+            [d["a_wk"], d["low1"], d["mid_wk"], d["low2"]],
+            [d["a_high"], w.Low.loc[d["low1"]], d["mid"], w.Low.loc[d["low2"]]],
+            color=PURPLE,
+            linestyle=":",
+            linewidth=1,
+        )
         price.scatter(
             [d["low1"], d["low2"]],
             [w.Low.loc[d["low1"]], w.Low.loc[d["low2"]]],
@@ -753,22 +873,29 @@ def render_chart(reading, output):
             s=40,
         )
         price.hlines(
-            d["mid"],
+            d["pivot"],
             d["mid_wk"],
-            d["break_wk"],
+            end,
             color=PURPLE,
             linestyle="--",
             linewidth=1,
         )
+        head = (
+            f"BUY ${d['entry']:.2f} ({volume_label(d['break_vol_x'])})"
+            if d.get("break_wk") is not None
+            else f"forming, pivot ${d['pivot']:.2f}"
+        )
+        label = f"DOUBLE BOTTOM #{i+1}{'*' if d['near'] else ''}: {head}\n{d['base_wk']} wk, {d['depth']:.1f}% deep; {'handle ' + str(d['handle_wk']) + ' wk' if d.get('handle_wk') else 'no handle'}"
+        flags = db_flags(d)
+        if flags:
+            label += "\n" + " | ".join(flags)
+        label += "\nstrength " + strength_at(r, end if d.get("break_wk") is not None else w.index[-1])
+        if ("db", i) in r.overlap:
+            label += "\n" + r.overlap[("db", i)].replace("also reads as:", "also:")
         pattern_labels.append(
             price.annotate(
-                f"Double bottom: BUY ${d['entry']:.2f}\n{volume_label(d['break_vol_x'])}"
-                + (
-                    "\n" + r.overlap[("db", i)].replace("also reads as:", "also:")
-                    if ("db", i) in r.overlap
-                    else ""
-                ),
-                (d["break_wk"], d["entry"]),
+                label,
+                (end, d["entry"] if d.get("entry") is not None else d["pivot"]),
                 xytext=(0, -35 - 20 * (i % 3)),
                 textcoords="offset points",
                 ha="center",
@@ -916,8 +1043,8 @@ def _separate_pattern_labels(fig, ax, labels):
     for label in labels:
         base_x, base_y = label.get_position()
         selected = None
-        for dy in (0, 24, -24, 48, -48, 72, -72, 96, -96, 120, -120):
-            for dx in (0, -40, 40, -80, 80, -120, 120):
+        for dy in (0, 24, -24, 48, -48, 72, -72, 96, -96, 120, -120, 150, -150, 180, -180, 210, -210):
+            for dx in (0, -40, 40, -80, 80, -120, 120, -170, 170, -230, 230):
                 label.set_position((base_x + dx, base_y + dy))
                 label.update_positions(renderer)
                 label.update_bbox_position_size(renderer)
@@ -983,6 +1110,10 @@ def main(argv=None):
         groups = chart_groups.compute(prices, completed_weeks(spy_weeks, None).index[-1])
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         groups = {}
+    try:
+        closes = chart_groups.close_matrix(prices)
+    except (ValueError, TypeError, KeyError):
+        closes = None
     success, combined = 0, []
     for ticker in dict.fromkeys(t.upper().strip() for t in args.tickers):
         if not ticker.replace("-", "").replace(".", "").isalnum():
@@ -1002,6 +1133,8 @@ def main(argv=None):
                 notes=notes,
             )
             reading.groups = groups.get(ticker)
+            if closes is not None:
+                reading.strength = chart_groups.strength_history(closes, ticker, pattern_dates(reading))
             stamp = _date(reading.weekly.index[-1])
             report = build_report(reading)
             render_chart(reading, output / f"{ticker}_weekly_{stamp}.png")
@@ -1027,6 +1160,7 @@ def main(argv=None):
                 "Prior rise %",
                 "Flags",
                 "vs 10-week line",
+                "Strength rating",
             ],
             combined,
         )

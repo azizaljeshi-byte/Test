@@ -69,3 +69,17 @@ def test_report_includes_group_block():
     text = reader.build_report(r)
     assert "## Group and strength" in text and "2 of 24" in text and "not ranked" in text
     assert "## Group and strength" in reader.build_report(reading("APD"))  # unknown block, never missing
+
+
+def test_strength_history_matches_compute_and_leaves_short_history_unknown():
+    prices = {"SPY": frame(0.0005)}
+    for i in range(6):
+        prices[f"S{i}"] = frame(0.0001 * (i + 1))
+    closes = g.close_matrix(prices)
+    last = prices["S0"].index[-1]
+    now = g.compute(prices, last, universe={})
+    for ticker in ("S0", "S3", "S5"):
+        assert g.strength_history(closes, ticker, [last])[last] == now[ticker]["rs"]
+    early = prices["S0"].index[100]
+    assert g.strength_history(closes, "S0", [early]) == {}  # under a year before that week: unknown
+    assert g.strength_history(closes, "NOPE", [last]) == {}
