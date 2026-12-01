@@ -120,3 +120,29 @@ def report_lines(g):
     out = ["## Group and strength", "", "| Item | Value |", "| --- | --- |"]
     out += [f"| {a} | {b} |" for a, b in rows]
     return out + [""]
+
+
+def close_matrix(prices):
+    """One table of daily closes, a column per ticker (SPY left out), for rating history."""
+    cols = {t: df.Close for t, df in prices.items() if t != "SPY" and isinstance(df, pd.DataFrame) and "Close" in df}
+    return pd.DataFrame(cols).sort_index().ffill(limit=5)
+
+
+def strength_history(closes, ticker, dates):
+    """{date: rating 1 to 99} for one ticker as of each date (the last trading day at or before it).
+
+    Same score and ranking as `compute`, against every ticker in `closes`; a date with under a year of
+    history is left out (unknown, never zero)."""
+    out = {}
+    if ticker not in closes:
+        return out
+    for when in dates:
+        pos = int(closes.index.searchsorted(pd.Timestamp(when), side="right")) - 1
+        if pos < 4 * QUARTER:
+            continue
+        last = closes.iloc[pos]
+        score = sum(w * last / closes.iloc[pos - q * QUARTER] for w, q in ((0.4, 1), (0.2, 2), (0.2, 3), (0.2, 4)))
+        score = score.dropna()
+        if ticker in score.index:
+            out[pd.Timestamp(when)] = _percentile(score.to_dict())[ticker]
+    return out

@@ -22,7 +22,7 @@ Read this before every chart test or pattern change. It is the single place for 
 | Pattern | Status |
 |---|---|
 | Cup with handle | Closed 1 Dec 2026: rules, notes, tests and 10-week note done |
-| Double bottom | Next to review against the book; gap limit open |
+| Double bottom | Closed 1 Dec 2026: handle, forming, undercut and volume notes done; gap widened |
 | Flat base | Next after the double bottom |
 | Others (4 or 5 more) | Not started; owner supplies the book pages |
 
@@ -65,7 +65,17 @@ One pattern at a time: finish and close a pattern before starting the next. Each
 - Inside the cup rules the 10-week line is also the handle check: handle closes above it (near edge up to 3% below).
 
 ## Double bottom
-Constant `P`: low points confirmed over 3 weeks each side; second low within 5% of the first; the two lows 5 to 16 weeks apart; the middle peak at least 8% above them; a decline of 15% or more before the first low (26-week lookback); the break is the first close above the middle peak within 12 weeks; a third, lower low breaks the W.
+Book (pages 123 to 127): a W with points A (left peak), B (first low), C (middle peak), D (second low), and optionally E (handle high) and F (handle low). The second low should match the first or, in almost all cases, clearly undercut it by a little (a shakeout of weaker holders); failing to undercut makes a faulty "almost" double bottom, more failure-prone. Depth and length are similar to a cup. The pivot is the middle peak C, a little below the left peak A; with a handle, the handle high E is the pivot. The charts show volume drying up at the bottoms and rising on the turn, and often 3 weeks of tight closes.
+
+How the reader follows it (everything below is a note or flag unless stated):
+- Detection: swing lows 3 weeks each side; the second low within 5% of the first; the middle peak at least 8% above the lows; a 15% or larger fall from the left peak (26-week lookback); the two lows 4 to 80 weeks apart (the old 5 to 16 week limit was too strict). A third, lower low breaks the W. One W per trigger: the shortest base.
+- Pivot and BUY: pivot is the handle high when there is a handle, else the middle peak. BUY is the first completed weekly close above the pivot, within 12 weeks of the second low.
+- Handle: same soft bands as the cup handle (regained 70% or more of the fall from C to D, 90% in range; 1 to 12 weeks, 2 to 8 in range; drop up to 17%, 12% in range).
+- Forming: a W past its second low with the pivot not yet broken is shown as forming, with its pivot and the distance to it.
+- Undercut note: how far the second low is below (undercut, as the book expects) or above (no undercut, almost double bottom) the first. Note only.
+- Middle peak vs left peak: how far below (the book: a little below) or above. Note only.
+- Length and depth are measured against the cup's bands (length from the left peak to the pivot or last week): near-edge or outside the cup range is flagged, never a reason to drop the W.
+- Same volume notes as the cup, at both lows and at the turn off the second low: dry-up (lowest of the 3 weeks around a low at 0.75x or less of the prior 10-week average), turn volume (1.5x or more in the 4 weeks after), tight closes (3 weeks or more), up and down volume weeks, buy zone.
 
 ## Flat base
 Constant `FLAT`: 3 to 40 weeks, high-to-low depth within 15%, after a prior advance of 20% or more (26-week lookback), break within 8 weeks, volume 1.2x as the supporting sign.
@@ -85,7 +95,7 @@ Quarterly EPS year over year. A solid dot uses a verified release date; a hollow
 
 ## Open items
 - Detection still drops a pattern outside the near band; the owner wants soft bands. Decide how to show those.
-- Double-bottom gap of 5 to 16 weeks is known to be too strict; the owner decides when to change it.
+- Double bottom: the 4 to 80 week gap and the shortest-base choice are working settings; revise against outcomes. The forming W needs 3 weeks after the second low to confirm it as a swing low.
 - Whether to flag cups with a 17% to 30% handle drop that overlap a market pullback, or keep the note only.
 - Earnings release dates: about 65% usable; brief for the rest depends on `--explain` output.
 

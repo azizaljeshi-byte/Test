@@ -237,12 +237,59 @@ def episodes(c, lo=0.05):
     return out
 
 
-P = dict(win=3, gap=(5, 16), match=0.05, rise=0.08, decline=0.15, lookback=26, wait=12)
+# Double bottom, read from the book's W pages: A = left peak, B = first low, C = middle peak, D = second low,
+# optional E = handle high and F = handle low. Length and depth follow the cup's bands (flag near the edge).
+# `gap` is only a sanity range for the weeks between the two lows (the old 5 to 16 week limit was too strict).
+# Length and depth are measured against the cup's bands and only flagged, never a reason to drop a W.
+P = dict(win=3, gap=(4, 80), match=0.05, rise=0.08, decline=0.15, lookback=26, wait=12)
+
+
+def _bottom_volume(w, i, va):
+    """Lowest weekly volume in the three weeks around a low, as a multiple of the prior 10-week average."""
+    lo, hi = max(i - 1, 0), min(i + 2, len(w))
+    base = va[i] if i < len(va) else np.nan
+    if not np.isfinite(base) or base <= 0:
+        return None
+    return float(w.Volume.values[lo:hi].min() / base)
+
+
+def _handle(w, b, k, mid):
+    """A handle on the right side of the W after D: the right-side peak E and the weeks pulling back from it.
+
+    Same bands as the cup's handle (soft, near-edge flagged, never a rejection inside them): the right side
+    regained at least 70% of the fall from C to D (90% in range), the handle is 1 to 12 weeks (2 to 8 in range)
+    and drops at most 17% (12% in range). Returns None when no handle stands at week k."""
+    if k - b < 3:
+        return None
+    H, L = w.High.values, w.Low.values
+    seg = H[b + 1 : k]
+    p = b + 1 + int(np.argmax(seg))
+    hl = k - 1 - p
+    if hl < 1 or hl > BOOK["hlen"][1][1]:
+        return None
+    e = float(H[p])
+    f = float(L[p + 1 : k].min())
+    drop = (e - f) / e
+    fall = mid - L[b]
+    recover = (e - L[b]) / fall if fall > 0 else 0
+    if drop > BOOK["hdrop"][1][1] or recover < BOOK["recover"][1][0]:
+        return None
+    near = []
+    if not BOOK["hlen"][0][0] <= hl <= BOOK["hlen"][0][1]:
+        near.append("handle length")
+    if drop > BOOK["hdrop"][0][1]:
+        near.append("handle drop")
+    if recover < BOOK["recover"][0][0]:
+        near.append("right side only partly back up")
+    return dict(p=p, high=e, low=f, weeks=hl, depth=drop * 100, near=near, lows=handle_lows(L[p + 1 : k]))
 
 
 def find(w):
-    L = w.Low.values
+    """Double bottoms, completed and forming. Pivot = the middle peak C, or the handle high E when there is a handle."""
+    L, H, C = w.Low.values, w.High.values, w.Close.values
     n = len(w)
+    va = w.Volume.rolling(10).mean().shift(1).values
+    vx = lambda q: (w.Volume.values[q] / va[q]) if q < n and np.isfinite(va[q]) and va[q] > 0 else None
     out = []
     sw = [
         i
@@ -255,56 +302,100 @@ def find(w):
                 continue
             if abs(L[b] / L[a] - 1) > P["match"]:
                 continue
-            mid = w.High.iloc[a : b + 1].max()
-            mi = a + int(np.argmax(w.High.values[a : b + 1]))
+            mid = H[a : b + 1].max()
+            mi = a + int(np.argmax(H[a : b + 1]))
             if mid / min(L[a], L[b]) - 1 < P["rise"]:
                 continue
-            hi = w.High.iloc[max(0, a - P["lookback"]) : a].max()
-            if not w.Close.iloc[a] <= hi * (1 - P["decline"]):
+            lo0 = max(0, a - P["lookback"])
+            if a <= lo0:
                 continue
+            ap = lo0 + int(np.argmax(H[lo0:a]))
+            a_high = H[ap]
+            depth = (a_high - min(L[a], L[b])) / a_high
+            if not C[a] <= a_high * (1 - P["decline"]):
+                continue
+            dband = _band(depth, "depth")
+            hit, forming = None, False
             for k in range(b + 1, min(n, b + 1 + P["wait"])):
-                if w.Low.iloc[b + 1 : k + 1].min() < min(L[a], L[b]) * (1 - P["match"]):
+                if L[b + 1 : k + 1].min() < min(L[a], L[b]) * (1 - P["match"]):
+                    hit = None
                     break
-                if w.Close.iloc[k] > mid:
-                    v10 = w.Volume.iloc[max(0, k - 10) : k].mean()
-                    dry = (
-                        w.Volume.iloc[max(b - 1, 0) : b + 2].mean()
-                        <= w.Volume.iloc[max(a - 1, 0) : a + 2].mean()
-                    )
-                    e = w.Close.iloc[k]
-                    ret = lambda h: (
-                        (w.Close.iloc[k + h] / e - 1) * 100 if k + h < n else np.nan
-                    )
-                    out.append(
-                        dict(
-                            low1=w.index[a],
-                            low2=w.index[b],
-                            mid=mid,
-                            mid_wk=w.index[mi],
-                            break_wk=w.index[k],
-                            entry=e,
-                            weeks_base=b - a,
-                            low2_vs_low1=(L[b] / L[a] - 1) * 100,
-                            dry_volume=dry,
-                            break_vol_x=w.Volume.iloc[k] / v10,
-                            r4=ret(4),
-                            r12=ret(12),
-                            r26=ret(26),
-                            dd4=(
-                                (w.Low.iloc[k + 1 : k + 5].min() / e - 1) * 100
-                                if k + 1 < n
-                                else np.nan
-                            ),
-                            k=k,
-                            a=a,
-                            b=b,
-                        )
-                    )
+                hd = _handle(w, b, k, mid)
+                pivot = hd["high"] if hd else mid
+                if C[k] > pivot:
+                    hit = (k, pivot, hd)
                     break
+            else:
+                if n - 1 - b <= P["wait"] and not (L[b + 1 :].min() < min(L[a], L[b]) * (1 - P["match"])):
+                    hd = _handle(w, b, n, mid)
+                    pivot = hd["high"] if hd else mid
+                    if C[-1] <= pivot:
+                        hit, forming = (None, pivot, hd), True
+            if hit is None:
+                continue
+            k, pivot, hd = hit
+            end = k if k is not None else n - 1
+            length = end - ap
+            lband = _band(length, "len")
+            near = []
+            if dband < 2:
+                near.append("depth" if dband == 1 else "depth outside the cup range")
+            if lband < 2:
+                near.append("length" if lband == 1 else "length outside the cup range")
+            if hd:
+                near += hd["near"]
+            row = dict(
+                low1=w.index[a],
+                low2=w.index[b],
+                mid=mid,
+                mid_wk=w.index[mi],
+                pivot=float(pivot),
+                pivot_kind="handle high" if hd else "middle peak",
+                forming=forming,
+                status="forming" if forming else "break",
+                break_wk=w.index[k] if k is not None else None,
+                entry=float(C[k]) if k is not None else None,
+                weeks_base=b - a,
+                base_wk=length,
+                depth=depth * 100,
+                a_wk=w.index[ap],
+                a_high=float(a_high),
+                c_vs_a=(mid / a_high - 1) * 100,
+                low2_vs_low1=(L[b] / L[a] - 1) * 100,
+                handle_wk=hd["weeks"] if hd else 0,
+                handle_depth=hd["depth"] if hd else None,
+                handle_lows=hd["lows"] if hd else None,
+                near=near,
+                dry1=_bottom_volume(w, a, va),
+                dry2=_bottom_volume(w, b, va),
+                turn_x=max([v for v in (vx(q) for q in range(b + 1, min(b + 5, n))) if v is not None], default=None),
+                tight_wk=tight_run(list(C[ap : end + 1])),
+                up_vol_wks=sum(1 for q in range(ap + 1, end + 1) if C[q] > C[q - 1] and (vx(q) or 0) > 1),
+                down_vol_wks=sum(1 for q in range(ap + 1, end + 1) if C[q] < C[q - 1] and (vx(q) or 0) > 1),
+                buy_ext=(C[k] / pivot - 1) if k is not None else None,
+                k=k,
+                a=a,
+                b=b,
+            )
+            dv = lambda i: w.Volume.values[max(i - 1, 0) : i + 2].mean()
+            row["dry_volume"] = bool(dv(b) <= dv(a))
+            if k is not None:
+                v10 = w.Volume.iloc[max(0, k - 10) : k].mean()
+                e = C[k]
+                ret = lambda h: ((C[k + h] / e - 1) * 100 if k + h < n else np.nan)
+                row.update(
+                    break_vol_x=float(w.Volume.values[k] / v10),
+                    r4=ret(4),
+                    r12=ret(12),
+                    r26=ret(26),
+                    dd4=((L[k + 1 : k + 5].min() / e - 1) * 100 if k + 1 < n else np.nan),
+                )
+            out.append(row)
     seen = {}
-    for o in sorted(out, key=lambda o: abs(o["low2_vs_low1"])):
-        seen.setdefault(o["break_wk"], o)
-    return sorted(seen.values(), key=lambda o: o["k"])
+    # one W per trigger: the shortest base (the W closest to the break), then the tightest match
+    for o in sorted(out, key=lambda o: (o["weeks_base"], abs(o["low2_vs_low1"]))):
+        seen.setdefault(o["break_wk"] if o["break_wk"] is not None else "forming", o)
+    return sorted(seen.values(), key=lambda o: o["k"] if o["k"] is not None else 10**9)
 
 
 FLAT = dict(minlen=3, maxlen=40, depth=0.15, rise=0.2, prior=26, wait=8, volx=1.2)
@@ -417,7 +508,7 @@ def resolve(w, start=None):
     if w.empty:
         return [], [], [], set(), {}
     start = pd.Timestamp(start) if start is not None else w.index[0]
-    dbs = [row for row in find(w) if row["break_wk"] >= start]
+    dbs = [row for row in find(w) if (row["break_wk"] or w.index[-1]) >= start]
     cups = [
         row for row in cups_all(w) if w.index[row["i"]] >= start - pd.Timedelta(days=1)
     ]
@@ -433,8 +524,8 @@ def resolve(w, start=None):
                 key=("db", number),
                 kind="double bottom",
                 start=row["low1"],
-                end=row["break_wk"],
-                forming=False,
+                end=row["break_wk"] or w.index[-1],
+                forming=row["forming"],
             )
         )
     for number, row in enumerate(cups):

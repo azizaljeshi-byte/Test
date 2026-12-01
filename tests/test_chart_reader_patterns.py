@@ -109,7 +109,7 @@ def test_inclusive_locked_bands():
     assert _band(0.20, "over") == 0
     assert BOOK["half_tol"] == 0.15 and BOOK["ma_tol"] == 0.03
     assert P == dict(
-        win=3, gap=(5, 16), match=0.05, rise=0.08, decline=0.15, lookback=26, wait=12
+        win=3, gap=(4, 80), match=0.05, rise=0.08, decline=0.15, lookback=26, wait=12
     )
     assert FLAT == dict(
         minlen=3, maxlen=40, depth=0.15, rise=0.20, prior=26, wait=8, volx=1.2
@@ -311,3 +311,56 @@ def test_cup_and_saucer_are_one_pattern_with_two_names():
     assert cup_name(39) == "cup with handle"
     assert cup_name(40) == "saucer with handle"
     assert cup_name(75) == "saucer with handle"
+
+
+def synthetic_w(points, weeks=95, volume=1000.0, low_volume_at=()):
+    """A weekly frame whose closes follow straight lines between (week, price) points."""
+    xs, ys = zip(*points)
+    close = np.interp(np.arange(weeks), xs, ys)
+    index = pd.date_range("2024-01-05", periods=weeks, freq="W-FRI")
+    frame = pd.DataFrame(
+        {"Open": close, "High": close + 0.5, "Low": close - 0.5, "Close": close, "Volume": volume}, index=index
+    )
+    for week in low_volume_at:
+        frame.iloc[week, frame.columns.get_loc("Volume")] = volume * 0.4
+    return frame
+
+
+W_WITH_HANDLE = [(0, 60), (40, 100), (50, 80), (58, 92), (66, 77), (72, 90), (74, 87), (77, 95), (94, 110)]
+W_NO_HANDLE = [(0, 60), (40, 100), (50, 80), (58, 92), (66, 77), (72, 85), (75, 96), (94, 110)]
+
+
+def test_double_bottom_with_handle_pivots_on_the_handle_high():
+    found = [d for d in find(synthetic_w(W_WITH_HANDLE, low_volume_at=(50, 66))) if not d["forming"]]
+    d = found[0]
+    assert d["pivot_kind"] == "handle high" and d["handle_wk"] >= 1
+    assert d["pivot"] < d["mid"]  # the handle high sets the pivot, below the middle peak here
+    assert d["low2_vs_low1"] < 0  # second low undercuts the first: the book's shakeout
+    assert d["a_high"] > d["mid"] and d["c_vs_a"] < 0
+    assert d["dry1"] is not None and d["dry1"] < 0.75 and d["dry2"] < 0.75
+    assert d["entry"] > d["pivot"] and d["break_wk"] is not None
+
+
+def test_double_bottom_without_handle_pivots_on_the_middle_peak():
+    d = [d for d in find(synthetic_w(W_NO_HANDLE)) if not d["forming"]][0]
+    assert d["pivot_kind"] == "middle peak" and d["handle_wk"] == 0
+    assert d["pivot"] == d["mid"] and d["entry"] > d["mid"]
+
+
+def test_forming_double_bottom_has_a_pivot_and_no_buy():
+    w = synthetic_w(W_WITH_HANDLE, weeks=76)  # data stops before the breakout week
+    rows = [d for d in find(w) if d["forming"]]
+    assert rows and rows[0]["break_wk"] is None and rows[0]["entry"] is None and rows[0]["status"] == "forming"
+    assert rows[0]["pivot"] >= w.Close.iloc[-1]
+
+
+def test_no_undercut_is_noted_not_rejected():
+    points = [(0, 60), (40, 100), (50, 80), (58, 92), (66, 81), (72, 90), (74, 87), (77, 95), (94, 110)]
+    d = [d for d in find(synthetic_w(points)) if not d["forming"]][0]
+    assert d["low2_vs_low1"] > 0  # second low above the first: still found, flagged by the reader
+
+
+def test_long_base_is_flagged_outside_the_cup_range_never_dropped():
+    points = [(0, 60), (40, 100), (50, 80), (58, 92), (125, 77), (131, 90), (133, 87), (136, 95), (150, 110)]
+    found = find(synthetic_w(points, weeks=152))
+    assert found and any("length" in note for note in found[0]["near"])
