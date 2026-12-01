@@ -22,6 +22,7 @@ Read this before every chart test or pattern change. It is the single place for 
 | Pattern | Status |
 |---|---|
 | Cup with handle | Closed 1 Dec 2026: rules, notes, tests and 10-week note done |
+| Saucer with handle | Closed 1 Dec 2026: same pattern as the cup, label only (see below) |
 | Double bottom | Next to review against the book; gap limit open |
 | Flat base | Next after the double bottom |
 | Others (4 or 5 more) | Not started; owner supplies the book pages |
@@ -45,6 +46,9 @@ One pattern at a time: finish and close a pattern before starting the next. Each
 - **BUY** = the first completed weekly close above the pivot, within 8 weeks of the handle. Volume does not decide it. A wick above that closes back below does not count.
 - **Volume label** on the BUY: `strong volume Nx` at 1.2x or more, `light volume Nx` below 1.2x (against the previous 10-week average). Flag only.
 - One cup per left rim and per right rim. A forming cup is never hidden behind an older one.
+
+## Saucer with handle
+The book describes it as the cup with handle stretched over a longer period, so the pattern is shallower (Jack Eckerd, April 1967, about 50 weeks). Same detector, same rules, same BUY, same notes. Only the name changes: a cup of **40 weeks or more** is labelled "saucer with handle" (chart label `SAUCER #n`, report type "Saucer"); shorter is "cup with handle". The 40-week split is the owner's working number, not from the book; revise with testing (`READ["saucer_weeks"]`). Of 2,420 cups found across the S&P 500 on 30 Nov 2026, 219 (9%) are 40 weeks or more.
 
 ## Cup notes (information only)
 | Note | Rule |
