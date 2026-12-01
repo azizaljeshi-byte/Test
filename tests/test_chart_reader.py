@@ -314,3 +314,20 @@ def test_report_has_cup_notes_and_the_buy_stays():
     report = reader.build_report(r)
     assert "## Cup notes" in report and "**Cup #1**" in report
     assert "BUY $234.62" in report
+
+
+def test_ten_week_position_is_a_note_with_pivot_overlap():
+    f = reader.ten_week_position
+    assert f(110, 100, 130) == "above (+10.0%)"
+    assert f(90, 100, 130) == "below (-10.0%)"
+    assert f(101, 100, 130) == "right around (+1.0%)"
+    assert f(98, 100, 130) == "right around (-2.0%)"
+    assert f(105, 100, 101) == "same area as pivot (+5.0%)"  # average at the pivot: pivot note wins
+    assert f(100, None, 130).startswith("unknown")
+
+
+def test_forming_rows_carry_the_ten_week_note():
+    r = reading("APD")
+    rows = reader.forming_rows(r)
+    assert rows and rows[-1][-1].split(" (")[0] in {"above", "below", "right around", "same area as pivot"}
+    assert "vs 10-week line" in reader.build_report(r)

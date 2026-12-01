@@ -336,8 +336,26 @@ def read_chart(
     )
 
 
+TEN_WEEK_BAND = 0.02  # "right around" the 10-week average: a display band, not a rule
+
+
+def ten_week_position(last, average, pivot, band=TEN_WEEK_BAND):
+    """Where the last completed close sits against the 10-week average. Information only.
+
+    When the average sits at the pivot (within the band) the two levels are the
+    same area, so only the pivot note applies."""
+    if average is None or not math.isfinite(average) or average <= 0:
+        return "unknown (under 10 weeks of data)"
+    gap = round(last / average - 1, 6)
+    if abs(pivot / average - 1) <= band:
+        return f"same area as pivot ({gap*100:+.1f}%)"
+    where = "right around" if abs(gap) <= band else ("above" if gap > 0 else "below")
+    return f"{where} ({gap*100:+.1f}%)"
+
+
 def forming_rows(reading):
     last = reading.complete.Close.iloc[-1]
+    average = reading.complete.Close.rolling(10).mean().iloc[-1]
     rows = []
     for c in reading.cups:
         if c.get("b") is None:
@@ -351,6 +369,7 @@ def forming_rows(reading):
                     f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
                     _fmt(c.get("up")),
                     "; ".join(c["near"]) or "all inside range",
+                    ten_week_position(last, average, c["pivot"]),
                 ]
             )
     return rows
@@ -399,6 +418,7 @@ def build_report(reading):
                     "Handle",
                     "Prior rise %",
                     "Book checks",
+                    "vs 10-week line",
                 ],
                 rows,
             )
@@ -990,6 +1010,7 @@ def main(argv=None):
                 "Handle",
                 "Prior rise %",
                 "Flags",
+                "vs 10-week line",
             ],
             combined,
         )
