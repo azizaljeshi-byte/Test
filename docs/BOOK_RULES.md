@@ -73,6 +73,12 @@ Constant `FLAT`: 3 to 40 weeks, high-to-low depth within 15%, after a prior adva
 ## Overlaps
 Priority: cup with handle, then double bottom, then flat base. When two patterns cover 50% or more of the same stretch, show the higher one and add "also reads as". Same-kind patterns hide each other only when one lies 85% or more inside the other.
 
+## Group and strength (every report)
+- Strength rating 1 to 99: 0.4 x the last quarter's price ratio plus 0.2 x each of the three earlier quarters (IBD-style weighting), ranked against the S&P 500 stocks in the price file. Needs a year of history, else unknown.
+- Rank in sector and in industry (GICS) by the same score; industry group rank for industries with at least 4 stocks, by the average score; smaller industries are "not ranked".
+- Accumulation/distribution A to E: up-day volume minus down-day volume over 13 weeks, as a share of total volume, graded by quintile across the S&P 500 stocks.
+- Information only. Tickers outside the S&P 500 file (for example QTWO) get a strength rating but sector and industry are unknown.
+
 ## Earnings strip
 Quarterly EPS year over year. A solid dot uses a verified release date; a hollow "(filed)" dot uses the 10-Q or 10-K filing date. Missing or zero prior EPS = unknown growth. GAAP EPS can include one-offs; say so.
 
@@ -88,6 +94,9 @@ Quarterly EPS year over year. A solid dot uses a verified release date; a hollow
 - Double-bottom gap of 5 to 16 weeks is known to be too strict; the owner decides when to change it.
 - Whether to flag cups with a 17% to 30% handle drop that overlap a market pullback, or keep the note only.
 - Earnings release dates: about 65% usable; brief for the rest depends on `--explain` output.
+
+- Fundamentals block (parked by the owner until the patterns are done): annual sales, margins and growth for the last 3 to 4 years from SEC or Yahoo, compared with the current year's quarterly growth. Revenue already sits in `quarterly_eps.csv`; annual margins would need new SEC pulls (brief for Codex).
+- EPS Rating and SMR (sales, margins, ROE) depend on that fundamentals work.
 
 ## Running a test
 `python -m stockwatch.chart_reader TICKER --prices data/price_cache_5y.pkl --eps data/quarterly_eps.csv --out charts`. Offline; reads the local price file (S&P 500 plus SPY and any `--extra` tickers). Output: a weekly PNG and a Markdown report per ticker, then the forming-cup table. Check the result against this file before sending it.
