@@ -2,6 +2,8 @@
 
 Read `docs/HANDOFF.md` first: features, code map, data sources, configuration, decisions and known limits.
 
+Before any chart test or pattern change, read `docs/BOOK_RULES.md`: the agreed rulebook for the chart reader.
+
 ## Working on this repo
 Claude, ChatGPT and Codex share this repo through branches and pull requests. Roles and the full workflow are in `docs/COLLABORATION.md`.
 
