@@ -83,3 +83,19 @@ def test_strength_history_matches_compute_and_leaves_short_history_unknown():
     early = prices["S0"].index[100]
     assert g.strength_history(closes, "S0", [early]) == {}  # under a year before that week: unknown
     assert g.strength_history(closes, "NOPE", [last]) == {}
+
+
+def test_top_of_industry_and_industry_performance():
+    prices = {"SPY": frame(0.0005)}
+    uni = {}
+    for i in range(4):
+        prices[f"A{i}"] = frame(0.0002 * (i + 1))
+        uni[f"A{i}"] = ("Tech", "Software")
+    out = g.compute(prices, "2026-12-01", universe=uni)
+    row = out["A0"]
+    assert [t for t, _ in row["industry_top"]] == ["A3", "A2", "A1"]
+    i13, i52 = row["industry_ret"]
+    assert i13 is not None and i52 is not None and i52 > i13 > 0
+    assert row["spy_ret"][0] is not None
+    text = "\n".join(g.report_lines(row))
+    assert "Top of industry" in text and "Industry performance" in text

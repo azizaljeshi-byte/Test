@@ -1018,6 +1018,13 @@ def render_chart(reading, output):
     price.set_ylim(x.Low.min() * 0.93, x.High.max() * 1.4)
     price.legend(fontsize=7, loc="upper left")
     title = f"{r.ticker} | {_date(x.index[0])} to {_date(x.index[-1])} | pattern reader + quarterly EPS | {', '.join(sorted(set(visible_names))) or 'no pattern found'}"
+    g = getattr(r, "groups", None) or {}
+    if g.get("industry_top"):
+        i13, i52 = g["industry_ret"]
+        title += (
+            f"\n{g['industry']}: top {', '.join(t for t, _ in g['industry_top'])} | "
+            f"industry 13 wk {chart_groups._pct(i13)}, 52 wk {chart_groups._pct(i52)}"
+        )
     fig.suptitle(title, fontsize=11, y=0.995)
     for ax in axes:
         ax.spines[["top", "right"]].set_visible(False)
