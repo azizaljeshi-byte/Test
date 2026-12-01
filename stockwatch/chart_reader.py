@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from . import chart_groups
 from . import chart_reader_patterns as patterns
 
 NY = ZoneInfo("America/New_York")
@@ -279,6 +280,7 @@ class Reading:
     flats: list
     hide: set
     overlap: dict
+    groups: dict | None = None
 
 
 def read_chart(
@@ -402,6 +404,7 @@ def build_report(reading):
     lines = [
         f"# {r.ticker} — {_date(w.index[-1])}, close ${w.Close.iloc[-1]:.2f}; {returns}",
         "",
+        *chart_groups.report_lines(r.groups),
         "## Forming now",
         "",
     ]
@@ -968,6 +971,11 @@ def main(argv=None):
         return 1
     output = Path(args.out)
     output.mkdir(parents=True, exist_ok=True)
+    try:
+        spy_weeks, _ = weekly_bars(prices["SPY"], require_volume=False)
+        groups = chart_groups.compute(prices, completed_weeks(spy_weeks, None).index[-1])
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        groups = {}
     success, combined = 0, []
     for ticker in dict.fromkeys(t.upper().strip() for t in args.tickers):
         if not ticker.replace("-", "").replace(".", "").isalnum():
@@ -986,6 +994,7 @@ def main(argv=None):
                 args.months,
                 notes=notes,
             )
+            reading.groups = groups.get(ticker)
             stamp = _date(reading.weekly.index[-1])
             report = build_report(reading)
             render_chart(reading, output / f"{ticker}_weekly_{stamp}.png")
