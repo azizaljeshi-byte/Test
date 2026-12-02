@@ -93,6 +93,7 @@ Flat base from the book pages (2 Dec 2026; the owner's words on length):
 - Tight closes (1.5%) and volume dry-up (lowest week against the ten-week average before) are notes, not filters. The old flag "volume higher than before the base" was removed on 2 Dec 2026: volume in a base is fine unless it is heavy on price going down.
 - Buy point: base high. Breakout volume and the daily pivot hit follow the BUY rule above.
 - Square-box note when the base is 4 to 7 weeks and within 15%.
+- Starts at its own high (2 Dec 2026): if a higher peak in the 8 weeks before the window puts the drop from that peak over 15%, it is a pullback, not a flat base, and is not shown (NUE Feb to Apr 2026: 14.4% from the window's own high, 21.2% from the 13 Feb peak). The 8 weeks is a working number.
 - Known limit: the window is the longest stretch within 15%, so it can include the last weeks of the advance and read longer than the sideways part.
 
 Priority: cup with handle, then double bottom, then flat base. When two patterns cover 50% or more of the same stretch, show the higher one and add "also reads as". Same-kind patterns hide each other only when one lies 85% or more inside the other.

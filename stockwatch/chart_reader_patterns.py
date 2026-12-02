@@ -413,6 +413,7 @@ FLAT = dict(
     wait=8,
     volx=1.2,
     book_len=(5, 7),
+    peak_back=8,  # working number: weeks before the base searched for a higher peak
 )
 
 
@@ -440,6 +441,11 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
             continue
         s, hi, lo = best
         ln = e - s + 1
+        # A flat base starts at its own high. A higher peak just before the window means the real drop
+        # from that peak is deeper than the limit (a pullback, not a flat base).
+        peak = H[max(0, s - P["peak_back"]) : s].max() if (s and P["peak_back"]) else hi
+        if peak > hi and (peak - lo) / peak > P["depth"]:
+            continue
         up = C[s] / C[s - P["prior"] : s].min() - 1
         dry = np.median(V[s : e + 1]) / np.median(V[s - P["prior"] : s])
         prior_avg = V[max(0, s - 10) : s].mean()

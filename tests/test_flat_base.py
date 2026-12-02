@@ -61,3 +61,16 @@ def test_notes_and_label_flags_are_plain():
     assert "volume dry-up in the base: yes" in text
     assert reader.flat_flags(f)[-1] == "dry-up"
     assert FLAT["book_len"] == (5, 7)
+
+
+def test_pullback_from_a_higher_peak_is_not_a_flat_base():
+    idx = pd.date_range("2025-01-03", periods=27 + 4 + 6 + 1, freq="W-FRI")
+    close = list(np.linspace(50, 62, 27)) + [72.0, 86.0, 100.0, 120.0]
+    close += [100 + (0.4 if i % 2 else -0.4) for i in range(6)] + [118.0]
+    close = np.array(close, dtype=float)
+    w = pd.DataFrame(
+        {"Open": close, "High": close + 1.5, "Low": close - 1.5, "Close": close, "Volume": np.full(len(close), 100.0)},
+        index=idx,
+    )
+    # the 6 sideways weeks sit about 19% under the peak of 121.5, over the 15% limit
+    assert [b for b in flat_bases(w, start="2025-01-01") if b["pivot"] < 110] == []

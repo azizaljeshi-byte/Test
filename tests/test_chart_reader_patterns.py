@@ -121,7 +121,7 @@ def test_inclusive_locked_bands():
         prior=26,
         wait=8,
         volx=1.2,
-        book_len=(5, 7),
+        book_len=(5, 7), peak_back=8,
     )
 
 
