@@ -468,7 +468,8 @@ def volume_points(complete, end_i, dry_x, where="base"):
     return pts
 
 
-HELD_STEADY = 0.5  # working number: the stock fell by no more than half of the S&P 500's fall (or rose)
+CORRECTION = 0.08  # working number: only S&P 500 pullbacks of 8% or more count
+HELD_STEADY = 0.25  # working number: the stock fell no more than a quarter of the S&P 500's fall (or rose)
 
 
 def held_steady(complete, spans, lo, hi):
@@ -476,13 +477,15 @@ def held_steady(complete, spans, lo, hi):
     C = complete.Close
     best = None
     for a, b, f in spans:
-        if a > hi or b < lo or b > complete.index[-1]:
+        if f > -CORRECTION or a > hi or b < lo or b > complete.index[-1]:
             continue
         sa, sb = C.asof(a), C.asof(b)
         if pd.isna(sa) or pd.isna(sb) or sa <= 0:
             continue
         ret = sb / sa - 1
-        if ret >= f * HELD_STEADY and (best is None or b > best[1]):
+        if ret < f * HELD_STEADY:
+            return []  # fell with the market in one of them: no point
+        if best is None or b > best[1]:
             best = (a, b, f, ret)
     if best:
         a, b, f, ret = best

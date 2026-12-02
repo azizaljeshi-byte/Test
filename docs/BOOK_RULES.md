@@ -123,3 +123,9 @@ Two plain plus points on cups, double bottoms and flat bases. Notes only: they n
 | Dry-up while the price holds steady | Lowest week in the handle or base at 0.75x the prior ten-week average or less (the existing dry-up number) |
 | Volume up with price up just before the breakout | In the last three weeks before the breakout week (or the last three completed weeks, when still forming): a week that closed up and traded at 1.0x its ten-week average or more. Working number: the book's charts show some of these at the average line, so no 1.2x is needed. |
 Absent points are not warnings. Volume in a base is fine unless it is heavy on price going down (not built; the up and down volume week counts remain).
+
+### Strength point: held steady in a market pullback
+Owner's rule: if the stock held steady while the S&P 500 pulled back (especially the most recent one), the stock is holding up well.
+- Pullbacks counted: S&P 500 weekly-close falls of 8% or more that overlap the pattern's weeks. **Working number, not from the book.**
+- "Held steady": the stock's weekly close fell no more than a quarter of the S&P's fall, or rose. **Working number.**
+- If the stock fell with the market in any of those pullbacks, no point. Otherwise the latest one is named in the note.
