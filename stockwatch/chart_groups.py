@@ -47,6 +47,24 @@ def accumulation(daily):
     return float((vol[change > 0].sum() - vol[change < 0].sum()) / total) if total > 0 else None
 
 
+def _returns(close):
+    """(13-week, 52-week) price change as a fraction; None where history is too short."""
+    c = close.dropna()
+    out = []
+    for n in (QUARTER, 4 * QUARTER):
+        out.append(float(c.iloc[-1] / c.iloc[-1 - n] - 1) if len(c) > n else None)
+    return tuple(out)
+
+
+def _mean(values, members):
+    got = [values[m] for m in members if values.get(m) is not None]
+    return float(np.mean(got)) if got else None
+
+
+def _pct(x):
+    return "unknown" if x is None else f"{x * 100:+.1f}%"
+
+
 def _percentile(values):
     """1 to 99 by rank within the list (99 = strongest)."""
     s = pd.Series(values, dtype=float)
@@ -64,7 +82,10 @@ def compute(prices, cutoff, universe=None):
     prices: {ticker: daily frame}; cutoff: last completed Friday (later days are ignored)."""
     universe = load_universe() if universe is None else universe
     cut = pd.Timestamp(cutoff)
-    score, acc = {}, {}
+    score, acc, ret13, ret52 = {}, {}, {}, {}
+    spy_ret = (None, None)
+    if isinstance(prices.get("SPY"), pd.DataFrame) and "Close" in prices["SPY"]:
+        spy_ret = _returns(prices["SPY"].loc[:cut].Close)
     for t, df in prices.items():
         if t == "SPY" or not isinstance(df, pd.DataFrame) or "Close" not in df:
             continue
@@ -72,6 +93,7 @@ def compute(prices, cutoff, universe=None):
         s = strength_score(d.Close)
         if s is not None:
             score[t] = s
+            ret13[t], ret52[t] = _returns(d.Close)
         if "Volume" in d:
             a = accumulation(d)
             if a is not None:
@@ -95,6 +117,11 @@ def compute(prices, cutoff, universe=None):
             row.update(sector_rank=peers.index(t) + 1, sector_n=len(peers))
             peers = sorted(by_industry[industry], key=lambda x: -score[x])
             row.update(industry_rank=peers.index(t) + 1, industry_n=len(peers))
+            row["industry_top"] = [(x, rs[x]) for x in peers[:3]]
+            row["industry_ret"] = (_mean(ret13, peers), _mean(ret52, peers))
+            row["spy_ret"] = spy_ret
+            row["versus"] = [(x, rs[x], ret13.get(x), ret52.get(x)) for x in peers[:3]]
+            row["self_ret"] = (ret13.get(t), ret52.get(t))
             if industry in group_rank:
                 row.update(group_rank=group_rank[industry], group_n=len(group_rank))
         out[t] = row
@@ -114,12 +141,29 @@ def report_lines(g):
             ("Rank in industry", f"{g['industry_rank']} of {g['industry_n']}"),
             ("Industry group rank", f"{g['group_rank']} of {g['group_n']}" if g.get("group_rank") else f"not ranked (under {MIN_INDUSTRY} stocks)"),
         ]
+        if g.get("industry_top"):
+            rows.append(("Top of industry (strength)", ", ".join(f"{t} ({r})" for t, r in g["industry_top"])))
+            i13, i52 = g["industry_ret"]
+            s13, s52 = g.get("spy_ret", (None, None))
+            rows.append(("Industry performance, 13 weeks / 52 weeks", f"{_pct(i13)} / {_pct(i52)} (S&P 500 {_pct(s13)} / {_pct(s52)}); average of the {g['industry_n']} S&P 500 stocks in it"))
     else:
         rows.append(("Sector and industry", "unknown (not in the S&P 500 universe file)"))
     rows.append(("Accumulation/distribution (A best, 13 weeks)", g["ad"] or "unknown (under 13 weeks of volume)"))
     out = ["## Group and strength", "", "| Item | Value |", "| --- | --- |"]
     out += [f"| {a} | {b} |" for a, b in rows]
-    return out + [""]
+    out.append("")
+    if g.get("versus"):
+        s13, s52 = g.get("spy_ret", (None, None))
+        i13, i52 = g["industry_ret"]
+        me13, me52 = g.get("self_ret", (None, None))
+        out += ["## Versus the industry leaders", "", "| | Strength | 13 weeks | 52 weeks |", "| --- | --- | --- | --- |"]
+        out.append(f"| **This stock** | {g['rs']} | {_pct(me13)} | {_pct(me52)} |")
+        for t, r, a, b in g["versus"]:
+            out.append(f"| {t} (leader) | {r} | {_pct(a)} | {_pct(b)} |")
+        out.append(f"| Industry average | | {_pct(i13)} | {_pct(i52)} |")
+        out.append(f"| S&P 500 | | {_pct(s13)} | {_pct(s52)} |")
+        out.append("")
+    return out
 
 
 def close_matrix(prices):

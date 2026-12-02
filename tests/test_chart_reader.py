@@ -388,3 +388,32 @@ def test_report_and_forming_rows_include_forming_double_bottoms_and_strength():
     assert reader.strength_at(r, r.complete.index[-1]) == "77"
     assert reader.strength_at(r, pd.Timestamp("1999-01-01")) == "unknown"
     assert any(row[-1] == "77" for row in reader.forming_rows(r))
+
+
+def test_pattern_boxes_avoid_candles():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.dates as md
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import pandas as pd
+
+    from stockwatch import chart_reader
+
+    idx = pd.date_range("2025-01-03", periods=30, freq="W-FRI")
+    bars = pd.DataFrame({"Low": np.linspace(100, 130, 30), "High": np.linspace(110, 140, 30)}, index=idx)
+    fig, ax = plt.subplots(figsize=(8, 4))
+    ax.set_xlim(md.date2num(idx[0]) - 7, md.date2num(idx[-1]) + 25)
+    ax.set_ylim(80, 200)
+    pt = (md.date2num(idx[15]), 120)
+    label = ax.annotate("BOX\\nBOX\\nBOX", pt, xytext=(0, -20), textcoords="offset points",
+                        bbox={"facecolor": "white"})
+    chart_reader._separate_pattern_labels(fig, ax, [label], bars)
+    renderer = fig.canvas.get_renderer()
+    box = label.get_bbox_patch().get_window_extent(renderer)
+    lo = ax.transData.transform(np.column_stack([md.date2num(idx) - 2.5, bars.Low]))
+    hi = ax.transData.transform(np.column_stack([md.date2num(idx) + 2.5, bars.High]))
+    hit = (lo[:, 0] < box.x1) & (hi[:, 0] > box.x0) & (lo[:, 1] < box.y1) & (hi[:, 1] > box.y0)
+    assert not hit.any()
+    plt.close(fig)
