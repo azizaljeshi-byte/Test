@@ -42,7 +42,11 @@ One pattern at a time: finish and close a pattern before starting the next. Each
 | Handle closes vs 10-week line | above | up to 3% below |
 
 - **Pivot** = the handle high, the resistance to break.
-- **BUY** = the first completed weekly close above the pivot, within 8 weeks of the handle. Volume does not decide it. A wick above that closes back below does not count.
+- **BUY** (changed 2 Dec 2026, owner's decision, option C). The book buys as price trades up through the pivot, so the steps are:
+  1. **Pivot hit (daily)**: the first day after the pivot was set whose high is above it. This is the buy point, at the pivot price (the open if it gapped above). The label says `BUY $pivot` and shows the date.
+  2. **Daily close**: the first day from the hit that closes above the pivot, or around it (within 1% under; a working number, not the book's).
+  3. **Weekly close**: the first completed weekly close above the pivot, within 8 weeks of the handle. This stays the final confirmation, and a wick that closes back below does not confirm.
+  Hit-day volume is shown against the 50-day average (the book looks for about 40% to 50% more; flag at 1.4x). Flag only. The weekly 1.2x label stays. The hit is shown for cups, saucers, double bottoms and flat bases that are forming or broke out; the weekly rules decide which patterns exist.
 - **Volume label** on the BUY: `strong volume Nx` at 1.2x or more, `light volume Nx` below 1.2x (against the previous 10-week average). Flag only.
 - One cup per left rim and per right rim. A forming cup is never hidden behind an older one.
 
@@ -88,8 +92,7 @@ Quarterly EPS year over year. A solid dot uses a verified release date; a hollow
 
 ## Deliberately not done
 - No add, sell or exit signals. The Stop & Shop page shows adds on big volume and on the 1st and 2nd pullback to the 10-week line; for now only the 10-week note above exists.
-- Not adopting the book's 40% to 50% breakout-volume rule; the weekly 1.2x label stays.
-- No daily breakout-day volume figure.
+- Breakout-day volume now shown from daily bars against the 50-day average (flag at 1.4x); the weekly 1.2x label stays.
 - Dry-up at the cup low was dropped (it showed on only 3 of 25 reference cups).
 - "Wide and erratic" warning: held until it can be tested against outcomes.
 

@@ -92,10 +92,9 @@ def test_unfinished_move_above_pivot_never_confirms_then_friday_can():
     )
     cup = [c for c in r.cups if c["b"] is None][-1]
     assert cup["pivot"] == 324
-    assert (
-        "above the pivot this week (unfinished, not a buy yet)"
-        in reader.build_report(r)
-    )
+    report = reader.build_report(r)
+    assert "daily pivot hit: 2026-12-01 at $324.00 (current week, unfinished)" in report
+    assert "weekly close above the pivot: not yet" in report
     friday = pd.DataFrame(
         {
             "Open": [330],
