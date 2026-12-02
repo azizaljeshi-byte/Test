@@ -420,7 +420,7 @@ def read_chart(
         local_notes.append("Incomplete daily bars skipped (unknown).")
     attach_daily(daily, complete, cups, dbs, flats)
     attach_second_stage(complete, cups, dbs, flats)
-    attach_volume_points(complete, cups, dbs, flats)
+    attach_volume_points(complete, cups, dbs, flats, spy.Close)
     return Reading(
         ticker,
         weekly,
@@ -468,12 +468,39 @@ def volume_points(complete, end_i, dry_x, where="base"):
     return pts
 
 
-def attach_volume_points(complete, cups, dbs, flats):
-    """Add the two volume strength points to every cup, double bottom and flat base."""
+HELD_STEADY = 0.5  # working number: the stock fell by no more than half of the S&P 500's fall (or rose)
+
+
+def held_steady(complete, spans, lo, hi):
+    """Strength point: the stock held up in a marked S&P 500 pullback that fell inside the pattern's weeks (lo..hi, dates)."""
+    C = complete.Close
+    best = None
+    for a, b, f in spans:
+        if a > hi or b < lo or b > complete.index[-1]:
+            continue
+        sa, sb = C.asof(a), C.asof(b)
+        if pd.isna(sa) or pd.isna(sb) or sa <= 0:
+            continue
+        ret = sb / sa - 1
+        if ret >= f * HELD_STEADY and (best is None or b > best[1]):
+            best = (a, b, f, ret)
+    if best:
+        a, b, f, ret = best
+        return [
+            f"strength: held steady in the S&P 500's {abs(f)*100:.0f}% pullback ({_date(a)} to {_date(b)}): the stock {ret*100:+.1f}%"
+        ]
+    return []
+
+
+def attach_volume_points(complete, cups, dbs, flats, spy_close=None):
+    """Add the strength points (two volume points and held-steady-in-a-pullback) to every cup, double bottom and flat base."""
     n = len(complete)
+    spans = episodes(spy_close) if spy_close is not None else []
+    idx = complete.index
     for c in cups:
         b = c.get("b")
         c["vol_pts"] = volume_points(complete, (b - 1) if b is not None else n - 1, c.get("dry_x"), "handle")
+        c["vol_pts"] += held_steady(complete, spans, idx[c["i"]], idx[b] if b is not None else idx[-1])
     for d in dbs:
         dry = [v for v in (d.get("dry1"), d.get("dry2")) if v is not None]
         end_i = None
@@ -482,9 +509,11 @@ def attach_volume_points(complete, cups, dbs, flats):
         elif d.get("break_wk") is not None and d["break_wk"] in complete.index:
             end_i = complete.index.get_loc(d["break_wk"]) - 1
         d["vol_pts"] = volume_points(complete, end_i, min(dry) if dry else None, "base")
+        d["vol_pts"] += held_steady(complete, spans, d["a_wk"], d["break_wk"] if d.get("break_wk") is not None else idx[-1])
     for f in flats:
         end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
         f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
+        f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else idx[-1])
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):

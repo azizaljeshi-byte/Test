@@ -36,3 +36,21 @@ def test_volume_need_not_be_1_2x():
     close = [10.0] * 17 + [10.0, 10.2, 10.2]
     vol = [100.0] * 17 + [100.0, 101.0, 90.0]
     assert cr.volume_points(weeks(close, vol), 19, None)
+
+
+def test_held_steady_in_a_market_pullback():
+    w = weeks([100.0] * 10 + [99.0] * 10, [100.0] * 20)
+    a, b = w.index[5], w.index[12]
+    pts = cr.held_steady(w, [(a, b, -0.10)], w.index[2], w.index[19])
+    assert len(pts) == 1 and "held steady in the S&P 500's 10% pullback" in pts[0] and "-1.0%" in pts[0]
+
+
+def test_stock_that_fell_with_the_market_gets_no_point():
+    w = weeks([100.0] * 6 + [90.0] * 14, [100.0] * 20)
+    a, b = w.index[5], w.index[12]
+    assert cr.held_steady(w, [(a, b, -0.10)], w.index[2], w.index[19]) == []
+
+
+def test_pullback_outside_the_pattern_weeks_is_ignored():
+    w = weeks([100.0] * 20, [100.0] * 20)
+    assert cr.held_steady(w, [(w.index[1], w.index[3], -0.10)], w.index[8], w.index[19]) == []
