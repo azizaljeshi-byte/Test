@@ -23,7 +23,7 @@ Read this before every chart test or pattern change. It is the single place for 
 |---|---|
 | Cup with handle | Closed 1 Dec 2026: rules, notes, tests and 10-week note done |
 | Double bottom | Closed 1 Dec 2026: handle, forming, undercut and volume notes done; gap widened |
-| Flat base | Next after the double bottom |
+| Flat base | Built 2 Dec 2026, awaiting owner tests |
 | Others (4 or 5 more) | Not started; owner supplies the book pages |
 
 One pattern at a time: finish and close a pattern before starting the next. Each pattern gets a section here, a detector with tests on reference examples, a chart label, and a line in the overlap order.
@@ -85,6 +85,16 @@ How the reader follows it (everything below is a note or flag unless stated):
 Constant `FLAT`: 3 to 40 weeks, high-to-low depth within 15%, after a prior advance of 20% or more (26-week lookback), break within 8 weeks, volume 1.2x as the supporting sign.
 
 ## Overlaps
+Flat base from the book pages (2 Dec 2026; the owner's words on length):
+- Depth: hard limit 15% high to low (book: 10% to 15%).
+- Length: the book says 5 to 7 weeks; the owner accepts 3 to 7. 5 to 7 is the clean range; 3 to 4 is flagged "short", over 7 is flagged "longer than the book's 5 to 7 weeks". Flagged, never rejected.
+- Prior advance: 20% or more (book). 15% to 20% is kept and flagged. Missing advance below 15%: not shown.
+- Second stage: a note says whether it follows a cup, saucer or double bottom in the last 26 weeks.
+- Tight closes (1.5%), volume dry-up (lowest week against the ten-week average before) and volume higher than before the base are notes/flags, not filters.
+- Buy point: base high. Breakout volume and the daily pivot hit follow the BUY rule above.
+- Square-box note when the base is 4 to 7 weeks and within 15%.
+- Known limit: the window is the longest stretch within 15%, so it can include the last weeks of the advance and read longer than the sideways part.
+
 Priority: cup with handle, then double bottom, then flat base. When two patterns cover 50% or more of the same stretch, show the higher one and add "also reads as". Same-kind patterns hide each other only when one lies 85% or more inside the other.
 
 ## Earnings strip

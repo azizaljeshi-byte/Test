@@ -417,6 +417,7 @@ def read_chart(
     ) < len(daily):
         local_notes.append("Incomplete daily bars skipped (unknown).")
     attach_daily(daily, complete, cups, dbs, flats)
+    attach_second_stage(complete, cups, dbs, flats)
     return Reading(
         ticker,
         weekly,
@@ -433,6 +434,69 @@ def read_chart(
         hide,
         overlap,
     )
+
+
+def attach_second_stage(complete, cups, dbs, flats, weeks=26):
+    """Book: a flat base is a second-stage base, after a 20% advance off a cup, saucer or double bottom.
+
+    Says which detected breakout the base follows (within `weeks` weeks before it starts). Information only."""
+    for f in flats:
+        starts = []
+        for ci, c in enumerate(cups):
+            if c.get("b") is not None and complete.index[c["b"]] < f["start"]:
+                starts.append((complete.index[c["b"]], f"{cup_word(c).lower()} #{ci+1}"))
+        for di, d in enumerate(dbs):
+            if d.get("break_wk") is not None and d["break_wk"] < f["start"]:
+                starts.append((d["break_wk"], f"double bottom #{di+1}"))
+        starts = [x for x in starts if (f["start"] - x[0]).days <= weeks * 7]
+        if starts:
+            when, name = max(starts)
+            f["follows"] = f"second-stage base: follows {name} (buy {when:%Y-%m-%d})"
+        else:
+            f["follows"] = "not after a detected cup, saucer or double bottom in the last 26 weeks (the book calls it a second-stage base)"
+
+
+def flat_flags(f):
+    """Short chart flags for a flat base."""
+    flags = []
+    if f.get("tight_wk", 0) >= patterns.READ["tight_weeks"]:
+        flags.append(f"tight {f['tight_wk']}wk")
+    if f.get("dry_x") is not None and f["dry_x"] <= patterns.READ["dry"]:
+        flags.append("dry-up")
+    return flags
+
+
+def flat_notes(f, last=None, average=None):
+    """Plain-English flat base notes: information only, never a rejection."""
+    lo, hi = patterns.FLAT["book_len"]
+    notes = [
+        f"pivot ${f['pivot']:.2f} (base high); low ${f['low']:.2f}",
+        f"{f['len']} weeks, {f['depth']:.1f}% deep (the book: {lo} to {hi} weeks, not over 10% to 15%)"
+        + ("; the square-box shape" if 4 <= f["len"] <= 7 and f["depth"] <= 15 else ""),
+        f"prior rise {f['rise']:.1f}% (the book: 20% or more)",
+        f["follows"] if f.get("follows") else "second-stage check unavailable",
+    ]
+    tight = f.get("tight_wk") or 0
+    notes.append(
+        f"tight closes: yes ({tight} weeks closing within 1.5% of the previous close)"
+        if tight >= patterns.READ["tight_weeks"]
+        else f"tight closes: no (longest run {tight} weeks)"
+    )
+    if f.get("dry_x") is not None:
+        yes = f["dry_x"] <= patterns.READ["dry"]
+        notes.append(f"volume dry-up in the base: {'yes' if yes else 'no'} (lowest week {f['dry_x']:.2f}x the ten-week average before it)")
+    notes.extend(f.get("daily_lines") or [])
+    if f.get("brk") is not None and f.get("volx") is not None:
+        notes.append(f"weekly breakout volume: {volume_label(f['volx'])}")
+    if f.get("brk") is not None and f.get("entry") is not None:
+        zone = buy_zone(f["entry"] / f["pivot"] - 1)
+        if zone:
+            notes.append(f"buy zone: {zone} (weekly close {(f['entry']/f['pivot']-1)*100:+.1f}% from the pivot)")
+    if f["status"] == "forming" and last is not None:
+        notes.append(f"vs 10-week line: {ten_week_position(last, average, f['pivot'])}")
+    if f.get("near"):
+        notes.append("outside or near the edge of the book's ranges: " + "; ".join(f["near"]))
+    return notes
 
 
 def attach_daily(daily, complete, cups, dbs, flats):
@@ -642,6 +706,14 @@ def build_report(reading):
         for di, d in enumerate(r.dbs):
             lines.append(f"**Double bottom #{di+1}** (left peak {_date(d['a_wk'])}, lows {_date(d['low1'])} and {_date(d['low2'])})")
             lines.extend(f"- {n}" for n in db_notes(d))
+            lines.append("")
+    if r.flats:
+        lines.extend(["## Flat base notes", ""])
+        last_close = w.Close.iloc[-1]
+        ten = w.Close.rolling(10).mean().iloc[-1]
+        for fi, f in enumerate(r.flats):
+            lines.append(f"**Flat base #{fi+1}** ({_date(f['start'])} to {_date(f['end'])}, {f['status']})")
+            lines.extend(f"- {n}" for n in flat_notes(f, last_close, ten))
             lines.append("")
     lines.extend(["## Other patterns", ""])
     other = [
@@ -958,7 +1030,16 @@ def render_chart(reading, output):
         )
         pattern_labels.append(
             price.annotate(
-                f"Flat #{i+1}: {f['status']}, pivot ${f['pivot']:.2f}"
+                f"FLAT BASE #{i+1}{'*' if f.get('near') else ''}: "
+                + (
+                    f"BUY ${f['pivot']:.2f} ({volume_label(f.get('volx'))})"
+                    if f["brk"] is not None
+                    else f"{f['status']}, pivot ${f['pivot']:.2f}"
+                )
+                + f"\n{f['len']} wk, {f['depth']:.1f}% deep"
+                + ("\n" + " | ".join(flat_flags(f)) if flat_flags(f) else "")
+                + "\nstrength "
+                + strength_at(r, w.index[f["brk"]] if f["brk"] is not None else w.index[-1])
                 + ("\n" + chart_daily.short(f.get("daily")) if chart_daily.short(f.get("daily")) else "")
                 + (
                     "\n" + r.overlap[("flat", i)].replace("also reads as:", "also:")

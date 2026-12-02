@@ -399,7 +399,21 @@ def find(w):
     return sorted(seen.values(), key=lambda o: o["k"] if o["k"] is not None else 10**9)
 
 
-FLAT = dict(minlen=3, maxlen=40, depth=0.15, rise=0.2, prior=26, wait=8, volx=1.2)
+# Book (flat base / square box pages): 5 to 7 weeks (the owner allows 3 to 7), not more than 10% to 15% deep,
+# after a 20% advance off a cup, saucer or double bottom. Lengths over 7 weeks and a prior rise
+# of 15% to 20% are kept and flagged, never rejected. Depth stays at 15%: a wider window stops being flat
+# (rise_near is a working number, not the book's).
+FLAT = dict(
+    minlen=3,
+    maxlen=40,
+    depth=0.15,
+    rise=0.2,
+    rise_near=0.15,
+    prior=26,
+    wait=8,
+    volx=1.2,
+    book_len=(5, 7),
+)
 
 
 def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
@@ -428,6 +442,8 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
         ln = e - s + 1
         up = C[s] / C[s - P["prior"] : s].min() - 1
         dry = np.median(V[s : e + 1]) / np.median(V[s - P["prior"] : s])
+        prior_avg = V[max(0, s - 10) : s].mean()
+        dry_x = float(V[s : e + 1].min() / prior_avg) if prior_avg > 0 else None
         key = round(hi, 2)
         hi_i = s + int(np.argmax(H[s : e + 1]))
         cand = dict(
@@ -442,6 +458,8 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
             s=s,
             e=e,
             hi_i=hi_i,
+            dry_x=dry_x,
+            tight_wk=tight_run(list(C[s : e + 1])),
             tight3=(
                 C[e - 2 : e + 1].max() / C[e - 2 : e + 1].min() - 1 <= 0.03
                 if ln >= 3
@@ -453,7 +471,7 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
     out = sorted(found.values(), key=lambda d: d["start"])
     res = []
     for b in out:
-        ok_up = b["rise"] >= P["rise"] * 100
+        ok_up = b["rise"] >= P["rise_near"] * 100
         ok_dry = b["dry"] <= 1.0
         brk = None
         for k in range(b["e"] + 1, min(b["e"] + 1 + P["wait"], n)):
@@ -474,9 +492,24 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
     return res
 
 
+def flat_near(r, P=FLAT):
+    """Flags for a flat base outside the book's ranges. Information only: nothing here removes a base."""
+    near = []
+    lo, hi = P["book_len"]
+    if r["len"] < lo:
+        near.append("short for a flat base (the book says 5 to 7 weeks)")
+    elif r["len"] > hi:
+        near.append("longer than the book's 5 to 7 weeks")
+    if r["rise"] < P["rise"] * 100:
+        near.append("prior rise 15% to 20%")
+    if not r["ok_dry"]:
+        near.append("volume higher than before the base")
+    return near
+
+
 def distinct(res):
-    """Keep real base candidates only (prior advance + volume not higher than before), one per base (longest window when windows overlap)."""
-    ok = [r for r in res if r["ok_up"] and r["ok_dry"]]
+    """Keep real base candidates only (prior advance of at least 15%), one per base (longest window when windows overlap)."""
+    ok = [r for r in res if r["ok_up"]]
     ok.sort(key=lambda r: r["s"])
     out = []
     for r in ok:
@@ -516,6 +549,7 @@ def resolve(w, start=None):
     flats = distinct(flat_bases(w))
     for row in flats:
         row["status"] = status(w, row)
+        row["near"] = flat_near(row)
     flats = [row for row in flats if row["end"] >= start]
     ix = w.index
     items = []
