@@ -350,6 +350,7 @@ def find(w):
                 mid=mid,
                 mid_wk=w.index[mi],
                 pivot=float(pivot),
+                pivot_wk=w.index[hd["p"]] if hd else w.index[mi],
                 pivot_kind="handle high" if hd else "middle peak",
                 forming=forming,
                 status="forming" if forming else "break",

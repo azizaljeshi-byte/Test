@@ -19,3 +19,5 @@ Fixture tests reproduce every retained expected cup row to the specified precisi
 Double bottoms follow the book's W pages: forming and completed, a handle that sets the pivot, undercut, middle peak against left peak, and dry-up and turn volume at the lows, all as notes. Every cup, saucer, double bottom and flat base also shows its strength rating in the week of its buy (today's for a forming one). See `docs/BOOK_RULES.md`.
 
 Each run also writes one `TICKER_DATE.html` per ticker (report tables plus the chart, tap to zoom) and an `index.html` listing the run. One file, no installs: open it on the PC, or send it to a phone and open it there.
+
+Pivot breaks use the daily bars as well: the report and labels show the day price first traded above the pivot (the buy point), the first daily close above or around it, and the weekly close that confirms it. See `docs/BOOK_RULES.md`.

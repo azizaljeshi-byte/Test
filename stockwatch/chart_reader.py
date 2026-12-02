@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import chart_groups
+from . import chart_daily
 from . import chart_html
 from . import chart_reader_patterns as patterns
 
@@ -228,6 +229,7 @@ def db_notes(d):
         second = "second low matches the first"
     notes = [
         f"pivot ${d['pivot']:.2f} ({d['pivot_kind']})",
+        *(d.get("daily_lines") or []),
         second,
         f"middle peak {abs(d['c_vs_a']):.1f}% {'below' if d['c_vs_a'] <= 0 else 'above'} the left peak (the book: a little below)",
     ]
@@ -284,7 +286,7 @@ def cup_notes(c, market=None):
         "drifting down": "handle lows drift down, which the book wants",
     }.get(c.get("handle_lows"), "handle under three weeks: too short to judge the lows")
     tight = c.get("tight_wk") or 0
-    notes = [
+    notes = list(c.get("daily_lines") or []) + [
         lows,
         (
             f"tight area: yes ({tight} weeks closing within 1.5% of the previous close)"
@@ -305,6 +307,11 @@ def cup_notes(c, market=None):
     if market:
         notes.append(market)
     return notes
+
+
+def daily_cell(item):
+    info = item.get("daily")
+    return f"{info['hit']:%Y-%m-%d}" if info else "not yet"
 
 
 def cup_status(cup):
@@ -409,6 +416,7 @@ def read_chart(
         daily.dropna(subset=[c for c in COLUMNS if c in daily])
     ) < len(daily):
         local_notes.append("Incomplete daily bars skipped (unknown).")
+    attach_daily(daily, complete, cups, dbs, flats)
     return Reading(
         ticker,
         weekly,
@@ -425,6 +433,28 @@ def read_chart(
         hide,
         overlap,
     )
+
+
+def attach_daily(daily, complete, cups, dbs, flats):
+    """Add the daily pivot-hit steps to every cup, double bottom and flat base that is forming or broke out."""
+    last = complete.index[-1]
+    items = []
+    for c in cups:
+        b = c.get("b")
+        items.append(
+            (c, c["pivot"], complete.index[c["k"]], complete.index[b] if b is not None else None)
+        )
+    for d in dbs:
+        items.append((d, d["pivot"], d["pivot_wk"], d.get("break_wk")))
+    for f in flats:
+        if f["status"] in ("forming", "break"):
+            k = f.get("brk")
+            items.append((f, f["pivot"], complete.index[f["hi_i"]], complete.index[k] if k is not None else None))
+    for item, pivot, anchor, confirm in items:
+        info = chart_daily.daily_break(daily, pivot, anchor, confirm, last)
+        item["daily"] = info
+        wclose = float(complete.Close.loc[confirm]) if confirm is not None else None
+        item["daily_lines"] = chart_daily.describe(info, pivot, confirm, wclose)
 
 
 TEN_WEEK_BAND = 0.02  # "right around" the 10-week average: a display band, not a rule
@@ -536,12 +566,10 @@ def build_report(reading):
         for c in r.cups:
             if c.get("b") is None:
                 lines.append(
-                    f"Buy needs a completed weekly close above ${c['pivot']:.2f}; 1.2x volume or more is a supporting sign.\n"
+                    f"Buy point: price trading up through ${c['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
                 )
-                if len(r.weekly) > len(w) and r.weekly.High.iloc[-1] > c["pivot"]:
-                    lines.append(
-                        "above the pivot this week (unfinished, not a buy yet)\n"
-                    )
+                lines.extend(f"- {n}" for n in c.get("daily_lines") or [])
+                lines.append("")
     else:
         lines.append("no cup forming now\n")
     for f in r.flats:
@@ -550,8 +578,10 @@ def build_report(reading):
                 f"Flat base forming: pivot ${f['pivot']:.2f}, {f['len']} weeks, {f['depth']:.1f}% deep.\n"
             )
             lines.append(
-                f"Buy needs a completed weekly close above ${f['pivot']:.2f}; 1.2x volume or more is a supporting sign.\n"
+                f"Buy point: price trading up through ${f['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
             )
+            lines.extend(f"- {n}" for n in f.get("daily_lines") or [])
+            lines.append("")
     lines.extend(["## Cups found", ""])
     cup_rows = []
     for c in sorted(r.cups, key=lambda c: c["i"]):
@@ -564,6 +594,7 @@ def build_report(reading):
                 f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
                 f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
                 _date(w.index[c["b"]]) if c.get("b") is not None else "forming",
+                daily_cell(c),
                 cup_status(c),
                 (
                     _fmt(c.get("buy_volx")) + "x"
@@ -583,7 +614,8 @@ def build_report(reading):
                 "Right rim",
                 "Cup",
                 "Handle",
-                "Buy week",
+                "Buy week (weekly close)",
+                "Pivot hit (daily)",
                 "Status / pivot",
                 "Buy volume",
                 "Near edge",
@@ -620,6 +652,7 @@ def build_report(reading):
             f"${d['pivot']:.2f}",
             d["status"],
             _date(d["break_wk"]) if d.get("break_wk") is not None else "n/a",
+            daily_cell(d),
             strength_at(r, d["break_wk"] if d.get("break_wk") is not None else w.index[-1]),
         ]
         for d in r.dbs
@@ -632,12 +665,16 @@ def build_report(reading):
             f"${f['pivot']:.2f}",
             f["status"],
             _date(w.index[f["brk"]]) if f["brk"] is not None else "n/a",
+            daily_cell(f) if f["status"] in ("forming", "break") else "n/a",
             strength_at(r, w.index[f["brk"]] if f["brk"] is not None else w.index[-1]),
         ]
         for f in r.flats
     ]
     lines.append(
-        _table(["Pattern", "Start", "End", "Pivot", "Status", "Break week", "Strength rating"], other)
+        _table(
+            ["Pattern", "Start", "End", "Pivot", "Status", "Break week (weekly close)", "Pivot hit (daily)", "Strength rating"],
+            other,
+        )
     )
     lines.extend(["## Also reads as", ""])
     lines.extend(
@@ -830,12 +867,8 @@ def render_chart(reading, output):
         label += "\nstrength " + strength_at(r, w.index[c["b"]] if c.get("b") is not None else w.index[-1])
         if ("cup", ci) in r.overlap:
             label += "\n" + r.overlap[("cup", ci)].replace("also reads as:", "also:")
-        if (
-            c.get("b") is None
-            and len(r.weekly) > len(w)
-            and x.High.iloc[-1] > c["pivot"]
-        ):
-            label += "\nabove the pivot this week (unfinished, not a buy yet)"
+        if chart_daily.short(c.get("daily")):
+            label += "\n" + chart_daily.short(c.get("daily"))
         pattern_labels.append(
             price.annotate(
                 label,
@@ -891,6 +924,8 @@ def render_chart(reading, output):
         if flags:
             label += "\n" + " | ".join(flags)
         label += "\nstrength " + strength_at(r, end if d.get("break_wk") is not None else w.index[-1])
+        if chart_daily.short(d.get("daily")):
+            label += "\n" + chart_daily.short(d.get("daily"))
         if ("db", i) in r.overlap:
             label += "\n" + r.overlap[("db", i)].replace("also reads as:", "also:")
         pattern_labels.append(
@@ -924,6 +959,7 @@ def render_chart(reading, output):
         pattern_labels.append(
             price.annotate(
                 f"Flat #{i+1}: {f['status']}, pivot ${f['pivot']:.2f}"
+                + ("\n" + chart_daily.short(f.get("daily")) if chart_daily.short(f.get("daily")) else "")
                 + (
                     "\n" + r.overlap[("flat", i)].replace("also reads as:", "also:")
                     if ("flat", i) in r.overlap
