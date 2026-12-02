@@ -502,8 +502,6 @@ def flat_near(r, P=FLAT):
         near.append("longer than the book's 5 to 7 weeks")
     if r["rise"] < P["rise"] * 100:
         near.append("prior rise 15% to 20%")
-    if not r["ok_dry"]:
-        near.append("volume higher than before the base")
     return near
 
 

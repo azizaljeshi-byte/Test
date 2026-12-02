@@ -252,6 +252,7 @@ def db_notes(d):
         else f"tight area: no (longest run {tight} week{'' if tight == 1 else 's'})"
     )
     notes.append(f"up-volume weeks {d.get('up_vol_wks', 0)}, down-volume weeks {d.get('down_vol_wks', 0)} (closes on above-average volume)")
+    notes.extend(d.get("vol_pts") or [])
     zone = buy_zone(d.get("buy_ext"))
     if zone:
         notes.append(f"buy zone: {zone} (weekly close {d['buy_ext']*100:+.1f}% from the pivot)")
@@ -301,6 +302,7 @@ def cup_notes(c, market=None):
         yes = c["turn_x"] >= patterns.READ["turn"]
         notes.append(f"volume at the turn off the low: {'yes' if yes else 'no'} (peak {c['turn_x']:.2f}x in the four weeks after it)")
     notes.append(f"up-volume weeks {c.get('up_vol_wks', 0)}, down-volume weeks {c.get('down_vol_wks', 0)} (closes on above-average volume)")
+    notes.extend(c.get("vol_pts") or [])
     zone = buy_zone(c.get("buy_ext"))
     if zone:
         notes.append(f"buy zone: {zone} (weekly close {c['buy_ext']*100:+.1f}% from the pivot)")
@@ -418,6 +420,7 @@ def read_chart(
         local_notes.append("Incomplete daily bars skipped (unknown).")
     attach_daily(daily, complete, cups, dbs, flats)
     attach_second_stage(complete, cups, dbs, flats)
+    attach_volume_points(complete, cups, dbs, flats)
     return Reading(
         ticker,
         weekly,
@@ -434,6 +437,54 @@ def read_chart(
         hide,
         overlap,
     )
+
+
+UP_VOLUME = 1.0  # working number: an up week on volume at or above its ten-week average counts (the book's charts show some at the average line)
+
+
+def volume_points(complete, end_i, dry_x, where="base"):
+    """Two plain strength points from the book's volume pictures (information only, never a rejection).
+    1. Volume dried up while the price held steady (the handle or base).
+    2. Volume up with the price up in the last three weeks before the breakout."""
+    pts = []
+    if dry_x is not None and dry_x <= patterns.READ["dry"]:
+        pts.append(f"strength: volume dried up in the {where} while the price held steady (lowest week {dry_x:.2f}x the ten-week average)")
+    n = len(complete)
+    if end_i is not None and 11 <= end_i < n:
+        C = complete.Close.to_numpy(float)
+        V = complete.Volume.to_numpy(float)
+        best = None
+        for i in range(max(11, end_i - 2), end_i + 1):
+            base = V[i - 10 : i].mean()
+            if base <= 0 or C[i] <= C[i - 1]:
+                continue
+            x = V[i] / base
+            if x >= UP_VOLUME and (best is None or x > best[1]):
+                best = (i, x, (C[i] / C[i - 1] - 1) * 100)
+        if best:
+            pts.append(
+                f"strength: volume up with the price up just before the breakout (week of {_date(complete.index[best[0]])}: {best[2]:+.1f}% on {best[1]:.2f}x the ten-week average)"
+            )
+    return pts
+
+
+def attach_volume_points(complete, cups, dbs, flats):
+    """Add the two volume strength points to every cup, double bottom and flat base."""
+    n = len(complete)
+    for c in cups:
+        b = c.get("b")
+        c["vol_pts"] = volume_points(complete, (b - 1) if b is not None else n - 1, c.get("dry_x"), "handle")
+    for d in dbs:
+        dry = [v for v in (d.get("dry1"), d.get("dry2")) if v is not None]
+        end_i = None
+        if d.get("forming"):
+            end_i = n - 1
+        elif d.get("break_wk") is not None and d["break_wk"] in complete.index:
+            end_i = complete.index.get_loc(d["break_wk"]) - 1
+        d["vol_pts"] = volume_points(complete, end_i, min(dry) if dry else None, "base")
+    for f in flats:
+        end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
+        f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):
@@ -485,6 +536,7 @@ def flat_notes(f, last=None, average=None):
     if f.get("dry_x") is not None:
         yes = f["dry_x"] <= patterns.READ["dry"]
         notes.append(f"volume dry-up in the base: {'yes' if yes else 'no'} (lowest week {f['dry_x']:.2f}x the ten-week average before it)")
+    notes.extend(f.get("vol_pts") or [])
     notes.extend(f.get("daily_lines") or [])
     if f.get("brk") is not None and f.get("volx") is not None:
         notes.append(f"weekly breakout volume: {volume_label(f['volx'])}")
@@ -633,6 +685,7 @@ def build_report(reading):
                     f"Buy point: price trading up through ${c['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
                 )
                 lines.extend(f"- {n}" for n in c.get("daily_lines") or [])
+                lines.extend(f"- {n}" for n in c.get("vol_pts") or [])
                 lines.append("")
     else:
         lines.append("no cup forming now\n")
@@ -645,6 +698,7 @@ def build_report(reading):
                 f"Buy point: price trading up through ${f['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
             )
             lines.extend(f"- {n}" for n in f.get("daily_lines") or [])
+            lines.extend(f"- {n}" for n in f.get("vol_pts") or [])
             lines.append("")
     lines.extend(["## Cups found", ""])
     cup_rows = []

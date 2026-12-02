@@ -50,7 +50,7 @@ def test_too_deep_is_not_a_flat_base_and_volume_flag_is_not_a_filter():
     w.loc[w.index[32], ["Low", "Close"]] = [70, 72]  # 25% range in the middle of the base
     assert not [r for r in bases(w) if r["len"] >= 6]
     loud = bases(weekly(6, base_volume=150))
-    assert loud and "volume higher than before the base" in loud[0]["near"]
+    assert loud and "volume higher than before the base" not in loud[0]["near"]
 
 
 def test_notes_and_label_flags_are_plain():

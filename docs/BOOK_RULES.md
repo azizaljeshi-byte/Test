@@ -90,7 +90,7 @@ Flat base from the book pages (2 Dec 2026; the owner's words on length):
 - Length: the book says 5 to 7 weeks; the owner accepts 3 to 7. 5 to 7 is the clean range; 3 to 4 is flagged "short", over 7 is flagged "longer than the book's 5 to 7 weeks". Flagged, never rejected.
 - Prior advance: 20% or more (book). 15% to 20% is kept and flagged. Missing advance below 15%: not shown.
 - Second stage: a note says whether it follows a cup, saucer or double bottom in the last 26 weeks.
-- Tight closes (1.5%), volume dry-up (lowest week against the ten-week average before) and volume higher than before the base are notes/flags, not filters.
+- Tight closes (1.5%) and volume dry-up (lowest week against the ten-week average before) are notes, not filters. The old flag "volume higher than before the base" was removed on 2 Dec 2026: volume in a base is fine unless it is heavy on price going down.
 - Buy point: base high. Breakout volume and the daily pivot hit follow the BUY rule above.
 - Square-box note when the base is 4 to 7 weeks and within 15%.
 - Known limit: the window is the longest stretch within 15%, so it can include the last weeks of the advance and read longer than the sideways part.
@@ -114,3 +114,11 @@ Quarterly EPS year over year. A solid dot uses a verified release date; a hollow
 
 ## Running a test
 `python -m stockwatch.chart_reader TICKER --prices data/price_cache_5y.pkl --eps data/quarterly_eps.csv --out charts`. Offline; reads the local price file (S&P 500 plus SPY and any `--extra` tickers). Output: a weekly PNG and a Markdown report per ticker, then the forming-cup table. Check the result against this file before sending it.
+
+## Volume strength points (2 Dec 2026, owner's reading of the book's charts)
+Two plain plus points on cups, double bottoms and flat bases. Notes only: they never reject a pattern or change a score.
+| Point | Rule |
+|---|---|
+| Dry-up while the price holds steady | Lowest week in the handle or base at 0.75x the prior ten-week average or less (the existing dry-up number) |
+| Volume up with price up just before the breakout | In the last three weeks before the breakout week (or the last three completed weeks, when still forming): a week that closed up and traded at 1.0x its ten-week average or more. Working number: the book's charts show some of these at the average line, so no 1.2x is needed. |
+Absent points are not warnings. Volume in a base is fine unless it is heavy on price going down (not built; the up and down volume week counts remain).
