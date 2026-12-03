@@ -421,6 +421,12 @@ def read_chart(
     attach_daily(daily, complete, cups, dbs, flats)
     attach_second_stage(complete, cups, dbs, flats)
     attach_volume_points(complete, cups, dbs, flats, spy.Close)
+    attach_base_on_base(complete, cups, dbs, flats, spy.Close)
+    for i, f in enumerate(flats):  # a base on base hidden under a higher pattern still gets named in that pattern's note
+        if f.get("bob") and ("flat", i) in hide:
+            for key, text in overlap.items():
+                if "flat base" in text and "base on base" not in text:
+                    overlap[key] = text.replace("flat base", "flat base (base on base)", 1)
     return Reading(
         ticker,
         weekly,
@@ -541,8 +547,44 @@ def attach_second_stage(complete, cups, dbs, flats, weeks=26):
             f["follows"] = "not after a detected cup, saucer or double bottom in the last 26 weeks (the book calls it a second-stage base)"
 
 
+def attach_base_on_base(complete, cups, dbs, flats, spy_close=None):
+    """Book: a base on top of a base. Marks a flat base that sits just above an earlier base which broke out while the
+    S&P 500 pulled back (the stock could not gain the normal 20% to 30%). Information only."""
+    spans = episodes(spy_close) if spy_close is not None else []
+    bases = []
+    for ci, c in enumerate(cups):
+        if c.get("b") is not None:
+            bases.append(dict(name=f"{cup_word(c).lower()} with handle #{ci+1}", pivot=c["pivot"], brk=complete.index[c["b"]]))
+    for di, d in enumerate(dbs):
+        if d.get("break_wk") is not None:
+            bases.append(dict(name=f"double bottom #{di+1}", pivot=d["pivot"], brk=d["break_wk"]))
+    for fi, g in enumerate(flats):
+        if g.get("brk") is not None:
+            bases.append(dict(name=f"{flat_name(g)} #{fi+1}", pivot=g["pivot"], brk=complete.index[g["brk"]]))
+    for f in flats:
+        f["bob"] = patterns.base_on_base(f, [b for b in bases if b["brk"] < f["start"]], spans)
+
+
 def flat_name(f):
-    return "high tight flag" if f.get("htf") else "flat base"
+    if f.get("htf"):
+        return "high tight flag"
+    return "flat base (base on base)" if f.get("bob") else "flat base"
+
+
+def bob_note(f):
+    """Plain-English base-on-base note (book pages 136 and 137)."""
+    b = f.get("bob")
+    if not b:
+        return []
+    a, z, fall = b["market"]
+    out = [
+        f"base on top of a base: sits just above {b['name']} (broke out {_date(b['brk'])}, pivot ${b['pivot']:.2f}); "
+        f"the stock gained {b['adv']:.0f}% from that pivot while the S&P 500 fell {abs(fall)*100:.0f}% ({_date(a)} to {_date(z)}). "
+        "The book: the base forms while the market makes new lows, and the stock is often one of the first to a new high after it"
+    ]
+    if b["near"]:
+        out.append("outside or near the edge of the book's range: " + "; ".join(b["near"]))
+    return out
 
 
 def htf_notes(f, last=None, average=None):
@@ -593,6 +635,7 @@ def flat_notes(f, last=None, average=None):
         f"prior rise {f['rise']:.1f}% (the book: 20% or more)",
         f["follows"] if f.get("follows") else "second-stage check unavailable",
     ]
+    notes.extend(bob_note(f))
     tight = f.get("tight_wk") or 0
     notes.append(
         f"tight closes: yes ({tight} weeks closing within 1.5% of the previous close)"

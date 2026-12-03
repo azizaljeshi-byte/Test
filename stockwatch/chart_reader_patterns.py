@@ -591,6 +591,45 @@ def high_tight_flags(w, start="2023-01-01", P=HTF):
     return keep
 
 
+# Base on top of a base (book page 136-137): in the latter stages of a bear market a stock breaks out of a base, cannot
+# gain the normal 20% to 30% because the market falls again, and builds a second base just above the first while the
+# market keeps making lows. The buy point is the second base's breakout. The owner: no hard numbers, so only working
+# numbers (marked) keep the shape recognisable; the book's 20% to 30% only raises a flag.
+BOB = dict(
+    within=26,  # working number: weeks from the first breakout to the start of the second base
+    adv=0.3,  # working number: the most the stock may have gained from the first pivot to the second base's top
+    book_adv=0.2,  # the book: it could not rise a normal 20% to 30%; over 20% is flagged
+    sag=0.1,  # working number: the second base's low may sit this far under the first pivot ("just above the first base")
+    market=0.08,  # working number: an S&P 500 pullback of 8% or more must overlap
+)
+
+
+def base_on_base(f, bases, spans, P=BOB):
+    """Is flat base `f` a second base sitting just above an earlier base that broke out while the S&P 500 pulled back?
+
+    `bases`: dicts with name, pivot, brk (date of that base's breakout week). `spans`: S&P 500 pullbacks (start, end, fall).
+    Returns a dict (name, pivot, brk, adv, market, near) or None. Information only: never rejects a base."""
+    if f.get("htf"):
+        return None
+    cand = [
+        b for b in bases
+        if b["brk"] < f["start"] and (f["start"] - b["brk"]).days <= P["within"] * 7 and f["pivot"] > b["pivot"]
+    ]
+    if not cand:
+        return None
+    b = max(cand, key=lambda x: x["brk"])
+    adv = f["pivot"] / b["pivot"] - 1
+    if adv > P["adv"] or f["low"] < b["pivot"] * (1 - P["sag"]):
+        return None
+    hi = f["end"]
+    market = [(a, z, fall) for a, z, fall in spans if fall <= -P["market"] and a <= hi and z >= b["brk"]]
+    if not market:
+        return None
+    a, z, fall = max(market, key=lambda m: m[1])
+    near = [f"stock gained {adv*100:.0f}% from the first pivot (the book: it could not rise a normal 20% to 30%)"] if adv > P["book_adv"] else []
+    return dict(name=b["name"], pivot=b["pivot"], brk=b["brk"], adv=adv * 100, market=(a, z, fall), near=near)
+
+
 def flat_near(r, P=FLAT):
     """Flags for a flat base outside the book's ranges. Information only: nothing here removes a base."""
     near = []

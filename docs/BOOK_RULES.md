@@ -142,3 +142,15 @@ Owner: no hard numbers. Every range only raises a flag; nothing is rejected insi
 | Flagpole top | the pivot | pivot = the run-up's top; buy rules as for every pattern (pivot hit, daily close, weekly close) |
 | Volume | dry-up in the flag, up on the breakout | the same strength notes as the flat base |
 It outranks a flat base over the same weeks; the chart labels it and notes "also reads as a flat base". A slow climb is not a flagpole.
+
+## Base on top of a base (book pages 136 and 137)
+Book: late in a bear market a strong stock breaks out of a base but cannot gain the normal 20% to 30% because the market falls again. It builds a second base just above the first while the market keeps making lows, and is often one of the first to a new high when the market turns. Ascend, Oracle and Coca-Cola show a tight flat base on the 10-week line (3 to 5 weeks of tight closes), buy at its breakout, volume up. It is a position, not a new shape. Owner: no hard numbers.
+
+| Part | Book | Reader |
+|---|---|---|
+| First base | any base that broke out | a detected cup, double bottom or flat base with a breakout |
+| Second base | flat, tight, just above the first | a flat base starting within 26 weeks of that breakout (**working number**), top above the first pivot, low no more than 10% under it (**working number**) |
+| Advance in between | under the normal 20% to 30% | kept to 30% (**working number**); flagged over 20% |
+| Market | falling or making new lows | an S&P 500 pullback of 8% or more overlapping (**working number**); none = not marked |
+| Buy | breakout of the second base | the usual pivot hit, daily close, weekly close |
+Label: "flat base (base on base)" with a note naming the first base and the S&P 500 pullback. Tight closes and volume notes are the flat base's own.
