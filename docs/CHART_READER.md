@@ -23,3 +23,6 @@ Each run also writes one `TICKER_DATE.html` per ticker (report tables plus the c
 Pivot breaks use the daily bars as well: the report and labels show the day price first traded above the pivot (the buy point), the first daily close above or around it, and the weekly close that confirms it. See `docs/BOOK_RULES.md`.
 
 Flat bases follow the book's flat base and square box pages: 15% deep at most, 5 to 7 weeks (3 to 7 accepted, outside flagged), after a 20% advance, with second-stage, tight-close and dry-up notes and a `## Flat base notes` report section. See `docs/BOOK_RULES.md`.
+
+## Pivot alerts (`stockwatch/pivot_watch.py`)
+A separate watcher, run in its own PowerShell window: `python -m stockwatch.pivot_watch`. Every minute in the regular US session it asks Yahoo for fresh quotes of the stocks in `data/pivot_watch.json` (kept on the owner's PC, not in the repo) and sends one ntfy push when a price trades through its pivot. Once per pivot; restarts do not resend. Pre-market and after-hours moves do not count. It is information only; the daily and weekly close steps stay as in `docs/BOOK_RULES.md`.
