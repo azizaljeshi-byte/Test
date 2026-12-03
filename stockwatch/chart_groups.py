@@ -27,6 +27,22 @@ def load_universe(path=UNIVERSE):
     return out
 
 
+RUSSELL = Path("data") / "russell2000_universe.csv"  # optional: ticker,name,sector (the iShares file has no industry)
+
+
+def load_russell(path=RUSSELL):
+    """Russell 2000 file: sector only, so the sector stands in for the industry group (said so on screen)."""
+    out = {}
+    path = Path(path)
+    if not path.exists():
+        return out
+    with path.open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            if row.get("ticker") and row.get("sector"):
+                out[row["ticker"].strip().upper().replace(".", "-")] = (row["sector"], row["sector"] + " (sector only)")
+    return out
+
+
 def strength_score(close):
     """0.4 x last quarter + 0.2 x each of the three earlier quarters, as price ratios. None if under a year."""
     c = close.dropna()
@@ -80,7 +96,7 @@ def compute(prices, cutoff, universe=None):
     """{ticker: dict} with sector, industry, rs, rank in sector and industry, industry rank, A/D grade.
 
     prices: {ticker: daily frame}; cutoff: last completed Friday (later days are ignored)."""
-    universe = load_universe() if universe is None else universe
+    universe = {**load_russell(), **load_universe()} if universe is None else universe
     cut = pd.Timestamp(cutoff)
     score, acc, ret13, ret52 = {}, {}, {}, {}
     spy_ret = (None, None)
@@ -132,7 +148,7 @@ def report_lines(g):
     """Markdown block for the report; unknowns are said, never zero."""
     if not g:
         return ["## Group and strength", "", "Unknown: not enough price history (needs a year) or the full price file.", ""]
-    rows = [("Strength rating (1 to 99)", f"{g['rs']} (against {g['universe']} S&P 500 stocks)")]
+    rows = [("Strength rating (1 to 99)", f"{g['rs']} (against {g['universe']} stocks in the price file)")]
     if g.get("sector"):
         rows += [
             ("Sector", g["sector"]),
@@ -145,7 +161,7 @@ def report_lines(g):
             rows.append(("Top of industry (strength)", ", ".join(f"{t} ({r})" for t, r in g["industry_top"])))
             i13, i52 = g["industry_ret"]
             s13, s52 = g.get("spy_ret", (None, None))
-            rows.append(("Industry performance, 13 weeks / 52 weeks", f"{_pct(i13)} / {_pct(i52)} (S&P 500 {_pct(s13)} / {_pct(s52)}); average of the {g['industry_n']} S&P 500 stocks in it"))
+            rows.append(("Industry performance, 13 weeks / 52 weeks", f"{_pct(i13)} / {_pct(i52)} (S&P 500 {_pct(s13)} / {_pct(s52)}); average of the {g['industry_n']} stocks in it"))
     else:
         rows.append(("Sector and industry", "unknown (not in the S&P 500 universe file)"))
     rows.append(("Accumulation/distribution (A best, 13 weeks)", g["ad"] or "unknown (under 13 weeks of volume)"))

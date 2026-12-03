@@ -54,3 +54,13 @@ def test_stock_that_fell_with_the_market_gets_no_point():
 def test_pullback_outside_the_pattern_weeks_is_ignored():
     w = weeks([100.0] * 20, [100.0] * 20)
     assert cr.held_steady(w, [(w.index[1], w.index[3], -0.10)], w.index[8], w.index[19]) == []
+
+
+def test_russell_file_gives_sector_only_groups(tmp_path):
+    from stockwatch import chart_groups
+
+    f = tmp_path / "r.csv"
+    f.write_text("ticker,name,sector,price\nABC,Abc,Health Care,10\nBRK B,x,Financials,9\n")
+    got = chart_groups.load_russell(f)
+    assert got["ABC"] == ("Health Care", "Health Care (sector only)")
+    assert chart_groups.load_russell(tmp_path / "missing.csv") == {}
