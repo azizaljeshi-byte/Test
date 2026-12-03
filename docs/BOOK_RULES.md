@@ -129,3 +129,16 @@ Owner's rule: if the stock held steady while the S&P 500 pulled back (especially
 - Pullbacks counted: S&P 500 weekly-close falls of 8% or more that overlap the pattern's weeks. **Working number, not from the book.**
 - "Held steady": the stock's weekly close fell no more than a quarter of the S&P's fall, or rose. **Working number.**
 - If the stock fell with the market in any of those pullbacks, no point. Otherwise the latest one is named in the note.
+
+## High tight flag (book pages 131 to 136)
+Book: a stock runs up 100% to 120% or more in about 4 to 8 weeks (the flagpole), then goes sideways 3 to 5 weeks, correcting no more than 10% to 25% from the top. Rare, the strongest pattern, risky. Volume is high in the run-up, dries up in the flag, and rises on the breakout. Tight closes are a bonus. Buy point: above the top of the flag.
+Owner: no hard numbers. Every range only raises a flag; nothing is rejected inside the working limits.
+
+| Part | Book | Reader |
+|---|---|---|
+| Run-up | 100% to 120%+, 4 to 8 weeks | kept from 80% (**working number**), looked for in the 10 weeks before the flag (**working number**); flagged under 100% or outside 4 to 8 weeks |
+| Flag length | 3 to 5 weeks | 3 to 10 weeks kept (**working number**); flagged outside 3 to 5 |
+| Flag depth | 10% to 25% from the top | kept to 30% (**working number**); flagged over 25% |
+| Flagpole top | the pivot | pivot = the run-up's top; buy rules as for every pattern (pivot hit, daily close, weekly close) |
+| Volume | dry-up in the flag, up on the breakout | the same strength notes as the flat base |
+It outranks a flat base over the same weeks; the chart labels it and notes "also reads as a flat base". A slow climb is not a flagpole.

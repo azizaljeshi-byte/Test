@@ -524,6 +524,8 @@ def attach_second_stage(complete, cups, dbs, flats, weeks=26):
 
     Says which detected breakout the base follows (within `weeks` weeks before it starts). Information only."""
     for f in flats:
+        if f.get("htf"):
+            continue
         starts = []
         for ci, c in enumerate(cups):
             if c.get("b") is not None and complete.index[c["b"]] < f["start"]:
@@ -539,6 +541,36 @@ def attach_second_stage(complete, cups, dbs, flats, weeks=26):
             f["follows"] = "not after a detected cup, saucer or double bottom in the last 26 weeks (the book calls it a second-stage base)"
 
 
+def flat_name(f):
+    return "high tight flag" if f.get("htf") else "flat base"
+
+
+def htf_notes(f, last=None, average=None):
+    """Plain-English high tight flag notes: information only, never a rejection."""
+    notes = [
+        f"pivot ${f['pivot']:.2f} (top of the run-up); flag low ${f['low']:.2f}",
+        f"run-up {f['rise']:.0f}% in {f['pole_len']} weeks (the book: 100% to 120% or more in about 4 to 8 weeks)",
+        f"flag {f['len']} weeks, {f['depth']:.1f}% deep (the book: 3 to 5 weeks, no more than 10% to 25%)",
+        "the book calls it rare and risky: the strongest pattern, hard to read correctly",
+    ]
+    tight = f.get("tight_wk") or 0
+    notes.append(
+        f"tight closes: yes ({tight} weeks)" if tight >= patterns.READ["tight_weeks"] else f"tight closes: no (longest run {tight} weeks)"
+    )
+    if f.get("dry_x") is not None:
+        yes = f["dry_x"] <= patterns.READ["dry"]
+        notes.append(f"volume dry-up in the flag: {'yes' if yes else 'no'} (lowest week {f['dry_x']:.2f}x the volume at the top of the run-up)")
+    notes.extend(f.get("vol_pts") or [])
+    notes.extend(f.get("daily_lines") or [])
+    if f.get("brk") is not None and f.get("volx") is not None:
+        notes.append(f"weekly breakout volume: {volume_label(f['volx'])}")
+    if f["status"] == "forming" and last is not None:
+        notes.append(f"vs 10-week line: {ten_week_position(last, average, f['pivot'])}")
+    if f.get("near"):
+        notes.append("outside or near the edge of the book's ranges: " + "; ".join(f["near"]))
+    return notes
+
+
 def flat_flags(f):
     """Short chart flags for a flat base."""
     flags = []
@@ -551,6 +583,8 @@ def flat_flags(f):
 
 def flat_notes(f, last=None, average=None):
     """Plain-English flat base notes: information only, never a rejection."""
+    if f.get("htf"):
+        return htf_notes(f, last, average)
     lo, hi = patterns.FLAT["book_len"]
     notes = [
         f"pivot ${f['pivot']:.2f} (base high); low ${f['low']:.2f}",
@@ -794,11 +828,11 @@ def build_report(reading):
             lines.extend(f"- {n}" for n in db_notes(d))
             lines.append("")
     if r.flats:
-        lines.extend(["## Flat base notes", ""])
+        lines.extend(["## Flat base and high tight flag notes", ""])
         last_close = w.Close.iloc[-1]
         ten = w.Close.rolling(10).mean().iloc[-1]
         for fi, f in enumerate(r.flats):
-            lines.append(f"**Flat base #{fi+1}** ({_date(f['start'])} to {_date(f['end'])}, {f['status']})")
+            lines.append(f"**{flat_name(f).capitalize()} #{fi+1}** ({_date(f['start'])} to {_date(f['end'])}, {f['status']})")
             lines.extend(f"- {n}" for n in flat_notes(f, last_close, ten))
             lines.append("")
     lines.extend(["## Other patterns", ""])
@@ -817,7 +851,7 @@ def build_report(reading):
     ]
     other += [
         [
-            "flat base",
+            flat_name(f),
             _date(f["start"]),
             _date(f["end"]),
             f"${f['pivot']:.2f}",
@@ -1100,7 +1134,7 @@ def render_chart(reading, output):
     for i, f in enumerate(r.flats):
         if ("flat", i) in r.hide:
             continue
-        visible_names.append("flat base")
+        visible_names.append(flat_name(f))
         end = w.index[f["brk"]] if f["brk"] is not None else f["end"]
         price.add_patch(
             Rectangle(
@@ -1116,7 +1150,7 @@ def render_chart(reading, output):
         )
         pattern_labels.append(
             price.annotate(
-                f"FLAT BASE #{i+1}{'*' if f.get('near') else ''}: "
+                f"{flat_name(f).upper()} #{i+1}{'*' if f.get('near') else ''}: "
                 + (
                     f"BUY ${f['pivot']:.2f} ({volume_label(f.get('volx'))})"
                     if f["brk"] is not None

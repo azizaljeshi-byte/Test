@@ -498,6 +498,99 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
     return res
 
 
+# High tight flag (book pages 131 to 136): a stock runs up 100% to 120% or more in about 4 to 8 weeks (the flagpole),
+# then moves sideways for 3 to 5 weeks, correcting no more than 10% to 25% from the top. The owner: no hard numbers.
+# The book's ranges below only raise flags; the working numbers (marked) keep the shape recognisable.
+HTF = dict(
+    gain=0.8,  # working number: smallest run-up kept (the book says 100% to 120% or more); under 100% is flagged
+    book_gain=1.0,
+    pole_back=10,  # working number: weeks searched for the pole's low
+    book_pole=(4, 8),
+    minlen=3,
+    maxlen=10,  # working number (the book says 3 to 5 weeks; 3 to 7 accepted); over 5 is flagged
+    book_len=(3, 5),
+    cap=0.3,  # working number: deepest flag kept (the book says 10% to 25%); over 25% is flagged
+    book_depth=0.25,
+    wait=8,
+)
+
+
+def htf_near(r, P=HTF):
+    near = []
+    if r["rise"] < P["book_gain"] * 100:
+        near.append(f"run-up {r['rise']:.0f}% (the book: 100% to 120% or more)")
+    lo, hi = P["book_pole"]
+    if not lo <= r["pole_len"] <= hi:
+        near.append(f"run-up took {r['pole_len']} weeks (the book: {lo} to {hi})")
+    lo, hi = P["book_len"]
+    if not lo <= r["len"] <= hi:
+        near.append(f"flag {r['len']} weeks (the book: {lo} to {hi})")
+    if r["depth"] > P["book_depth"] * 100:
+        near.append(f"flag {r['depth']:.0f}% deep (the book: 10% to 25%)")
+    return near
+
+
+def high_tight_flags(w, start="2023-01-01", P=HTF):
+    """High tight flags: a fast run-up then a short sideways flag under the run-up's top. Flat-base-shaped rows (htf=True)."""
+    H, L, C, V = (w.High.values, w.Low.values, w.Close.values, w.Volume.values)
+    n = len(w)
+    out = {}
+    for pk in range(P["pole_back"], n - P["minlen"]):
+        if w.index[pk] < pd.Timestamp(start):
+            continue
+        lo_i = max(0, pk - P["pole_back"]) + int(np.argmin(L[max(0, pk - P["pole_back"]) : pk + 1]))
+        gain = H[pk] / L[lo_i] - 1
+        if gain < P["gain"] or H[pk] < H[max(0, pk - P["pole_back"]) : pk].max():
+            continue
+        pivot, e_end, brk, failed = H[pk], None, None, False
+        for e in range(pk + 1, min(n, pk + 1 + P["maxlen"] + P["wait"])):
+            if C[e] > pivot:
+                brk = e
+                break
+            low = L[pk + 1 : e + 1].min()
+            if (pivot - low) / pivot > P["cap"]:
+                failed = True
+                break
+            if e - pk <= P["maxlen"]:
+                e_end = e
+        if e_end is None or e_end - pk < P["minlen"]:
+            continue
+        s = pk + 1
+        low = L[s : e_end + 1].min()
+        prior = V[max(0, pk - 4) : pk + 1].mean()
+        dry_x = float(V[s : e_end + 1].min() / prior) if prior > 0 else None
+        r = dict(
+            start=w.index[s], end=w.index[e_end], len=e_end - pk, pivot=pivot, low=low,
+            depth=(pivot - low) / pivot * 100, rise=gain * 100, pole_len=pk - lo_i, pole_low=L[lo_i],
+            dry=float(np.median(V[s : e_end + 1]) / prior) if prior > 0 else 1.0, dry_x=dry_x,
+            s=s, e=e_end, hi_i=pk, tight_wk=tight_run(list(C[s : e_end + 1])),
+            tight3=bool(C[max(s, e_end - 2) : e_end + 1].max() / C[max(s, e_end - 2) : e_end + 1].min() - 1 <= 0.03),
+            ok_up=True, ok_dry=True, brk=brk if brk is not None and brk > e_end else None, htf=True,
+        )
+        r["ok_dry"] = r["dry"] <= 1.0
+        if r["brk"] is not None:
+            avg = pd.Series(V).shift(1).rolling(10).mean().values[r["brk"]]
+            r["volx"], r["entry"] = V[r["brk"]] / avg, C[r["brk"]]
+            for h in (4, 12):
+                r[f"r{h}"] = (C[r["brk"] + h] / C[r["brk"]] - 1) * 100 if r["brk"] + h < n else None
+            r["status"] = "break"
+        elif failed:
+            r["status"] = "broke down"
+        else:
+            r["status"] = "forming" if e_end == n - 1 else "no breakout"
+        r["near"] = htf_near(r, P)
+        out[e_end] = r if e_end not in out or r["rise"] > out[e_end]["rise"] else out[e_end]
+    rows = sorted(out.values(), key=lambda d: d["start"])
+    keep = []
+    for r in rows:  # one per flag: the longest, when windows share their weeks
+        if keep and r["s"] <= keep[-1]["e"]:
+            if r["len"] >= keep[-1]["len"]:
+                keep[-1] = r
+        else:
+            keep.append(r)
+    return keep
+
+
 def flat_near(r, P=FLAT):
     """Flags for a flat base outside the book's ranges. Information only: nothing here removes a base."""
     near = []
@@ -554,6 +647,8 @@ def resolve(w, start=None):
     for row in flats:
         row["status"] = status(w, row)
         row["near"] = flat_near(row)
+    flats += [row for row in high_tight_flags(w) if row["status"] != "broke down"]
+    flats.sort(key=lambda row: row["start"])
     flats = [row for row in flats if row["end"] >= start]
     ix = w.index
     items = []
@@ -588,7 +683,7 @@ def resolve(w, start=None):
         items.append(
             dict(
                 key=("flat", number),
-                kind="flat base",
+                kind="high tight flag" if row.get("htf") else "flat base",
                 start=row["start"],
                 end=end,
                 forming=row["status"] == "forming",
@@ -599,7 +694,7 @@ def resolve(w, start=None):
 
 def resolve_overlaps(items):
     """Return hidden keys and labels using the retained 50%/85% rules."""
-    priority = ["cup with handle", "double bottom", "flat base"]
+    priority = ["high tight flag", "cup with handle", "double bottom", "flat base"]
     items = sorted(
         items,
         key=lambda row: (
