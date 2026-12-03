@@ -422,6 +422,10 @@ def read_chart(
     attach_second_stage(complete, cups, dbs, flats)
     attach_volume_points(complete, cups, dbs, flats, spy.Close)
     attach_base_on_base(complete, cups, dbs, flats, spy.Close)
+    attach_asc_market(complete, flats, spy.Close)
+    for f in flats:
+        if f.get("asc"):
+            f["pull_dates"] = [complete.index[p["low_i"]] for p in f["pulls"]]
     for i, f in enumerate(flats):  # a base on base hidden under a higher pattern still gets named in that pattern's note
         if f.get("bob") and ("flat", i) in hide:
             for key, text in overlap.items():
@@ -565,9 +569,27 @@ def attach_base_on_base(complete, cups, dbs, flats, spy_close=None):
         f["bob"] = patterns.base_on_base(f, [b for b in bases if b["brk"] < f["start"]], spans)
 
 
+def attach_asc_market(complete, flats, spy_close=None):
+    """Book: each ascending-base pullback occurs while the general market is declining. Counts the pullbacks that overlap an
+    S&P 500 decline (information only)."""
+    spans = episodes(spy_close) if spy_close is not None else []
+    idx = complete.index
+    for f in flats:
+        if not f.get("asc"):
+            continue
+        hit = 0
+        for p in f["pulls"]:
+            a, b = idx[p["high_i"]], idx[p["low_i"]]
+            p["market"] = any(x <= b and z >= a and fall <= -0.03 for x, z, fall in spans)
+            hit += p["market"]
+        f["market_hits"] = hit
+
+
 def flat_name(f):
     if f.get("htf"):
         return "high tight flag"
+    if f.get("asc"):
+        return "ascending base"
     return "flat base (base on base)" if f.get("bob") else "flat base"
 
 
@@ -585,6 +607,36 @@ def bob_note(f):
     if b["near"]:
         out.append("outside or near the edge of the book's range: " + "; ".join(b["near"]))
     return out
+
+
+def asc_notes(f, last=None, average=None):
+    """Plain-English ascending base notes: information only, never a rejection."""
+    names = "ABC"
+    pulls = "; ".join(
+        f"{names[i]}: {_date(complete_i)} low ${p['low']:.2f} ({p['depth']:.0f}% down)"
+        for i, (p, complete_i) in enumerate(zip(f["pulls"], f["pull_dates"]))
+    )
+    notes = [
+        f"pivot ${f['pivot']:.2f} (the high before pullback C); first low ${f['low']:.2f}",
+        f"three pullbacks, each low higher: {pulls} (the book: 10% to 20% each)",
+        f"{f['len']} weeks (the book's examples: 11 to 14 weeks)",
+        f"prior rise {f['rise']:.0f}% (the book: it follows a run off an earlier base)",
+        f["follows"] if f.get("follows") else "second-stage check unavailable",
+        f"market: {f.get('market_hits', 0)} of 3 pullbacks overlapped an S&P 500 decline (the book: each occurs while the market declines)",
+    ]
+    tight = f.get("tight_wk") or 0
+    notes.append(
+        f"tight closes: yes ({tight} weeks)" if tight >= patterns.READ["tight_weeks"] else f"tight closes: no (longest run {tight} weeks)"
+    )
+    notes.extend(f.get("vol_pts") or [])
+    notes.extend(f.get("daily_lines") or [])
+    if f.get("brk") is not None and f.get("volx") is not None:
+        notes.append(f"weekly breakout volume: {volume_label(f['volx'])}")
+    if f["status"] == "forming" and last is not None:
+        notes.append(f"vs 10-week line: {ten_week_position(last, average, f['pivot'])}")
+    if f.get("near"):
+        notes.append("outside or near the edge of the book's ranges: " + "; ".join(f["near"]))
+    return notes
 
 
 def htf_notes(f, last=None, average=None):
@@ -627,6 +679,8 @@ def flat_notes(f, last=None, average=None):
     """Plain-English flat base notes: information only, never a rejection."""
     if f.get("htf"):
         return htf_notes(f, last, average)
+    if f.get("asc"):
+        return asc_notes(f, last, average)
     lo, hi = patterns.FLAT["book_len"]
     notes = [
         f"pivot ${f['pivot']:.2f} (base high); low ${f['low']:.2f}",
@@ -1191,6 +1245,8 @@ def render_chart(reading, output):
         price.hlines(
             f["pivot"], f["start"], end, color="#2f6fb0", linestyle="--", linewidth=0.9
         )
+        for letter, p, when in zip("ABC", f.get("pulls") or [], f.get("pull_dates") or []):
+            price.annotate(letter, (when, p["low"]), xytext=(0, -11), textcoords="offset points", ha="center", fontsize=7, color="#2f6fb0", fontweight="bold")
         pattern_labels.append(
             price.annotate(
                 f"{flat_name(f).upper()} #{i+1}{'*' if f.get('near') else ''}: "

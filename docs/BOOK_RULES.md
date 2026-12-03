@@ -154,3 +154,19 @@ Book: late in a bear market a strong stock breaks out of a base but cannot gain 
 | Market | falling or making new lows | an S&P 500 pullback of 8% or more overlapping (**working number**); none = not marked |
 | Buy | breakout of the second base | the usual pivot hit, daily close, weekly close |
 Label: "flat base (base on base)" with a note naming the first base and the S&P 500 pullback. Tight closes and volume notes are the flat base's own.
+
+## Ascending base (book pages 138 and 139)
+Book: midway along a move up, after a run off an earlier base, a stock makes three pullbacks of 10% to 20%, each low higher than the one before (A, B, C), usually while the market is declining. Examples run 11 to 14 weeks (Boeing 13, Redman 11). Volume rises toward the breakout. Buy point: as soon as the stock makes a new price high after the third pullback. Titanium Metals shows 3 higher lows and 3 higher highs. Owner: no hard numbers; ranges only raise flags.
+
+| Part | Book | Reader |
+|---|---|---|
+| Swing | a pullback | a move of 7% or more counts as a swing (**working number**) |
+| Three pullbacks | 10% to 20% each | kept to 25% deep (**working number**); flagged outside 10% to 20% |
+| Lows | each higher than the last | required (this is the shape) |
+| Highs | Titanium: 3 higher highs | note only when the highs are not each higher |
+| Length | examples 11 to 14 weeks | 6 to 26 weeks kept (**working number**), first high to third low; the examples are a note, not a rule |
+| Run before | follows a run off an earlier base | 15% or more in the 26 weeks before (**working number**); flagged under 20% |
+| Market | each pullback while the market declines | note: how many of the 3 pullbacks overlapped an S&P 500 decline of 3% or more (**working number**); not a filter |
+| Pivot | new high after the third pullback | the high before pullback C; buy rules as for every pattern (pivot hit, daily close, weekly close) |
+| Wait | | up to 12 weeks after the third low for the new high (**working number**); a close more than 3% under the C low = broke down |
+Chart label "ASCENDING BASE" with A, B, C marked under the three lows. Over the same weeks it outranks a flat base ("also reads as a flat base").

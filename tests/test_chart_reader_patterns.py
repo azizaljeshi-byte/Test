@@ -181,7 +181,8 @@ def test_resolve_is_pure_and_flat_and_double_outputs_are_consistent():
     for row in expected_flats:
         row["status"] = status(weekly, row)
         row["near"] = flat_near(row)
-    assert flats == expected_flats
+    # high tight flags and ascending bases are added to the same list; this test is about the plain flat bases
+    assert [f for f in flats if not f.get("htf") and not f.get("asc")] == expected_flats
     assert isinstance(hidden, set) and isinstance(notes, dict)
     pd.testing.assert_frame_equal(weekly, original)
 

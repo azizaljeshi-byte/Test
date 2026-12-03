@@ -591,6 +591,141 @@ def high_tight_flags(w, start="2023-01-01", P=HTF):
     return keep
 
 
+# Ascending base (book pages 138 and 139): midway along a move up, after a run off an earlier base, three pullbacks of
+# 10% to 20%, each low higher than the one before (A, B, C), usually while the market is falling. Examples run 11 to 14
+# weeks. Buy: as soon as the stock makes a new price high after the third pullback (above the high before C).
+# The owner: no hard numbers. The book's ranges only raise flags; the working numbers (marked) keep the shape recognisable.
+ASC = dict(
+    swing=0.07,  # working number: smallest move that counts as a swing when reading the three pullbacks
+    cap=0.25,  # working number: deepest pullback kept (the book says 10% to 20%); outside 10% to 20% is flagged
+    book_depth=(0.10, 0.20),
+    minlen=6,  # working number: weeks, first high to the third low (the book's examples run 11 to 14)
+    maxlen=26,  # working number
+    prior=26,
+    rise_near=0.15,  # working number: smallest run-up before the base kept (the book: it follows a run off an earlier base)
+    rise=0.2,
+    wait=12,  # working number: weeks after the third low to wait for the new high
+)
+
+
+def zigzag(H, L, thr):
+    """Swing highs and lows: a swing is a move of at least `thr`. The last extreme is added (it may still be changing)."""
+    n = len(H)
+    piv, trend = [], 0
+    hi, lo = (0, H[0]), (0, L[0])
+    for i in range(1, n):
+        if trend == 0:
+            hi = (i, H[i]) if H[i] > hi[1] else hi
+            lo = (i, L[i]) if L[i] < lo[1] else lo
+            if H[i] >= lo[1] * (1 + thr) and lo[0] < i:
+                piv.append((lo[0], "L", lo[1]))
+                trend, hi = 1, (i, H[i])
+            elif L[i] <= hi[1] * (1 - thr) and hi[0] < i:
+                piv.append((hi[0], "H", hi[1]))
+                trend, lo = -1, (i, L[i])
+        elif trend == 1:
+            if H[i] >= hi[1]:
+                hi = (i, H[i])
+            elif L[i] <= hi[1] * (1 - thr):
+                piv.append((hi[0], "H", hi[1]))
+                trend, lo = -1, (i, L[i])
+        else:
+            if L[i] <= lo[1]:
+                lo = (i, L[i])
+            elif H[i] >= lo[1] * (1 + thr):
+                piv.append((lo[0], "L", lo[1]))
+                trend, hi = 1, (i, H[i])
+    if trend >= 0:
+        piv.append((hi[0], "H", hi[1]))
+    else:
+        piv.append((lo[0], "L", lo[1]))
+    return piv
+
+
+def asc_near(r, P=ASC):
+    near = []
+    lo, hi = P["book_depth"]
+    deep = [p["depth"] for p in r["pulls"] if not lo * 100 <= p["depth"] <= hi * 100]
+    if deep:
+        near.append("pullback of " + ", ".join(f"{d:.1f}%" for d in deep) + " (the book: 10% to 20%)")
+    if r["rise"] < P["rise"] * 100:
+        near.append(f"prior rise {r['rise']:.0f}% (the book: it follows a run off an earlier base)")
+    if not (r["pulls"][0]["high"] < r["pulls"][1]["high"] < r["pulls"][2]["high"]):
+        near.append("the highs before the pullbacks are not each higher (Titanium Metals shows 3 higher highs)")
+    return near
+
+
+def ascending_bases(w, start="2023-01-01", P=ASC):
+    """Ascending bases: three pullbacks with each low higher than the last. Flat-base-shaped rows (asc=True, pulls = A, B, C)."""
+    H, L, C, V = (w.High.values, w.Low.values, w.Close.values, w.Volume.values)
+    n = len(w)
+    if n < P["prior"] + P["minlen"]:
+        return []
+    piv = zigzag(H, L, P["swing"])
+    found = {}
+    for k in range(len(piv) - 5):
+        seq = piv[k : k + 6]
+        if [p[1] for p in seq] != ["H", "L", "H", "L", "H", "L"]:
+            continue
+        s, e = seq[0][0], seq[5][0]
+        if w.index[s] < pd.Timestamp(start) or not P["minlen"] <= e - s + 1 <= P["maxlen"] or s < P["prior"]:
+            continue
+        lows = [seq[1][2], seq[3][2], seq[5][2]]
+        if not lows[0] < lows[1] < lows[2]:
+            continue
+        pulls = []
+        for j in range(3):
+            hi_p, lo_p = seq[2 * j], seq[2 * j + 1]
+            depth = (hi_p[2] - lo_p[2]) / hi_p[2]
+            if depth > P["cap"]:
+                break
+            pulls.append(dict(high=hi_p[2], high_i=hi_p[0], low=lo_p[2], low_i=lo_p[0], depth=depth * 100))
+        if len(pulls) < 3:
+            continue
+        rise = C[s] / C[s - P["prior"] : s].min() - 1
+        if rise < P["rise_near"]:
+            continue
+        pivot = seq[4][2]
+        prior = V[max(0, s - 10) : s].mean()
+        brk, failed = None, False
+        for q in range(e + 1, min(n, e + 1 + P["wait"])):
+            if C[q] > pivot:
+                brk = q
+                break
+            if C[q] < lows[2] * 0.97:
+                failed = True
+                break
+        r = dict(
+            start=w.index[s], end=w.index[e], len=e - s + 1, pivot=pivot, low=min(lows),
+            depth=max(p["depth"] for p in pulls), rise=rise * 100, pulls=pulls,
+            s=s, e=e, hi_i=seq[4][0], dry=float(np.median(V[s : e + 1]) / prior) if prior > 0 else 1.0, dry_x=None,
+            tight_wk=tight_run(list(C[s : e + 1])),
+            tight3=bool(C[max(s, e - 2) : e + 1].max() / C[max(s, e - 2) : e + 1].min() - 1 <= 0.03),
+            ok_up=True, ok_dry=True, brk=brk, asc=True,
+        )
+        if brk is not None:
+            avg = pd.Series(V).shift(1).rolling(10).mean().values[brk]
+            r["volx"], r["entry"] = V[brk] / avg, C[brk]
+            for h in (4, 12):
+                r[f"r{h}"] = (C[brk + h] / C[brk] - 1) * 100 if brk + h < n else None
+            r["status"] = "break"
+        elif failed:
+            r["status"] = "broke down"
+        else:
+            r["status"] = "forming" if e + P["wait"] >= n else "no breakout"
+        r["near"] = asc_near(r, P)
+        if e not in found or r["len"] > found[e]["len"]:
+            found[e] = r
+    keep = []
+    for r in sorted(found.values(), key=lambda d: d["start"]):
+        if keep and r["s"] <= keep[-1]["e"]:
+            if r["len"] >= keep[-1]["len"]:
+                keep[-1] = r
+        else:
+            keep.append(r)
+    return keep
+
+
 # Base on top of a base (book page 136-137): in the latter stages of a bear market a stock breaks out of a base, cannot
 # gain the normal 20% to 30% because the market falls again, and builds a second base just above the first while the
 # market keeps making lows. The buy point is the second base's breakout. The owner: no hard numbers, so only working
@@ -609,7 +744,7 @@ def base_on_base(f, bases, spans, P=BOB):
 
     `bases`: dicts with name, pivot, brk (date of that base's breakout week). `spans`: S&P 500 pullbacks (start, end, fall).
     Returns a dict (name, pivot, brk, adv, market, near) or None. Information only: never rejects a base."""
-    if f.get("htf"):
+    if f.get("htf") or f.get("asc"):
         return None
     cand = [
         b for b in bases
@@ -687,6 +822,7 @@ def resolve(w, start=None):
         row["status"] = status(w, row)
         row["near"] = flat_near(row)
     flats += [row for row in high_tight_flags(w) if row["status"] != "broke down"]
+    flats += [row for row in ascending_bases(w) if row["status"] != "broke down"]
     flats.sort(key=lambda row: row["start"])
     flats = [row for row in flats if row["end"] >= start]
     ix = w.index
@@ -722,7 +858,7 @@ def resolve(w, start=None):
         items.append(
             dict(
                 key=("flat", number),
-                kind="high tight flag" if row.get("htf") else "flat base",
+                kind="high tight flag" if row.get("htf") else "ascending base" if row.get("asc") else "flat base",
                 start=row["start"],
                 end=end,
                 forming=row["status"] == "forming",
@@ -733,7 +869,7 @@ def resolve(w, start=None):
 
 def resolve_overlaps(items):
     """Return hidden keys and labels using the retained 50%/85% rules."""
-    priority = ["high tight flag", "cup with handle", "double bottom", "flat base"]
+    priority = ["high tight flag", "cup with handle", "double bottom", "ascending base", "flat base"]
     items = sorted(
         items,
         key=lambda row: (
