@@ -758,7 +758,7 @@ def build_report(reading):
     for f in r.flats:
         if f["status"] == "forming":
             lines.append(
-                f"Flat base forming: pivot ${f['pivot']:.2f}, {f['len']} weeks, {f['depth']:.1f}% deep.\n"
+                f"{flat_name(f).capitalize()} forming: pivot ${f['pivot']:.2f}, {f['len']} weeks, {f['depth']:.1f}% deep.\n"
             )
             lines.append(
                 f"Buy point: price trading up through ${f['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
