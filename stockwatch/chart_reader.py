@@ -420,7 +420,7 @@ def read_chart(
         local_notes.append("Incomplete daily bars skipped (unknown).")
     attach_daily(daily, complete, cups, dbs, flats)
     attach_second_stage(complete, cups, dbs, flats)
-    attach_volume_points(complete, cups, dbs, flats, spy.Close)
+    attach_volume_points(complete, cups, dbs, flats, spy.Close, daily)
     attach_base_on_base(complete, cups, dbs, flats, spy.Close)
     attach_asc_market(complete, flats, spy.Close)
     for f in flats:
@@ -478,6 +478,34 @@ def volume_points(complete, end_i, dry_x, where="base"):
     return pts
 
 
+HEAVY_DOWN = 1.5  # working number: a down day on 1.5x the 50-day average volume or more is flagged (the book only says heavy volume on a falling price is a warning; it gives no number)
+HEAVY_WINDOW = 40  # working number: look at the last 40 sessions inside or after the pattern
+HEAVY_WEEKS = 8  # working number: only for patterns still forming or broken out in the last 8 weeks
+
+
+def heavy_selling(daily, start, end=None):
+    """Warning (information only, never a rejection): days the price fell on heavy volume, from `start` to the last session.
+
+    The book: volume during a base is fine unless it is heavy volume on a falling price."""
+    if daily is None or len(daily) < 60 or "Volume" not in daily:
+        return []
+    close = daily.Close.astype(float)
+    avg = daily.Volume.astype(float).rolling(50).mean().shift(1)
+    x = daily.Volume / avg
+    down = close < close.shift(1)
+    mask = down & (x >= HEAVY_DOWN) & (daily.index >= pd.Timestamp(start))
+    if end is not None:
+        mask &= daily.index <= pd.Timestamp(end)
+    mask &= daily.index >= daily.index[-HEAVY_WINDOW]
+    days = daily.index[mask.to_numpy()]
+    if len(days) == 0:
+        return []
+    shown = ", ".join(
+        f"{_date(d)} {(close[d] / close.shift(1)[d] - 1) * 100:+.1f}% on {x[d]:.1f}x" for d in list(days)[-3:][::-1]
+    )
+    return [f"warning: heavy volume on price going down: {len(days)} day{'s' if len(days) > 1 else ''} in the last {HEAVY_WINDOW} sessions ({shown} the 50-day average)"]
+
+
 CORRECTION = 0.08  # working number: only S&P 500 pullbacks of 8% or more count
 HELD_STEADY = 0.25  # working number: the stock fell no more than a quarter of the S&P 500's fall (or rose)
 
@@ -505,7 +533,7 @@ def held_steady(complete, spans, lo, hi):
     return []
 
 
-def attach_volume_points(complete, cups, dbs, flats, spy_close=None):
+def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None):
     """Add the strength points (two volume points and held-steady-in-a-pullback) to every cup, double bottom and flat base."""
     n = len(complete)
     spans = episodes(spy_close) if spy_close is not None else []
@@ -514,6 +542,8 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None):
         b = c.get("b")
         c["vol_pts"] = volume_points(complete, (b - 1) if b is not None else n - 1, c.get("dry_x"), "handle")
         c["vol_pts"] += held_steady(complete, spans, idx[c["i"]], idx[b] if b is not None else idx[-1])
+        if b is None or b >= n - HEAVY_WEEKS:
+            c["vol_pts"] += heavy_selling(daily, idx[c["i"]])
     for d in dbs:
         dry = [v for v in (d.get("dry1"), d.get("dry2")) if v is not None]
         end_i = None
@@ -523,10 +553,14 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None):
             end_i = complete.index.get_loc(d["break_wk"]) - 1
         d["vol_pts"] = volume_points(complete, end_i, min(dry) if dry else None, "base")
         d["vol_pts"] += held_steady(complete, spans, d["a_wk"], d["break_wk"] if d.get("break_wk") is not None else idx[-1])
+        if d.get("forming") or (d.get("break_wk") is not None and d["break_wk"] in idx and idx.get_loc(d["break_wk"]) >= n - HEAVY_WEEKS):
+            d["vol_pts"] += heavy_selling(daily, d["a_wk"])
     for f in flats:
         end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
         f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
         f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else idx[-1])
+        if f["status"] == "forming" or (f.get("brk") is not None and f["brk"] >= n - HEAVY_WEEKS):
+            f["vol_pts"] += heavy_selling(daily, f["start"])
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):

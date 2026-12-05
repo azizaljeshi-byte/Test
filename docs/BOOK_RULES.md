@@ -170,3 +170,13 @@ Book: midway along a move up, after a run off an earlier base, a stock makes thr
 | Pivot | new high after the third pullback | the high before pullback C; buy rules as for every pattern (pivot hit, daily close, weekly close) |
 | Wait | | up to 12 weeks after the third low for the new high (**working number**); a close more than 3% under the C low = broke down |
 Chart label "ASCENDING BASE" with A, B, C marked under the three lows. Over the same weeks it outranks a flat base ("also reads as a flat base").
+
+## Heavy volume on a falling price (warning only)
+
+The book: volume during a base is fine unless it is heavy volume on a falling price. The reader shows this as a **warning note**, never a rejection and never a score change.
+
+| Working number (mine, not the book's) | Value |
+| --- | --- |
+| Heavy | a down day (close under the previous close) on 1.5x the 50-day average volume or more |
+| Window | the last 40 sessions, from the pattern start |
+| Applies to | patterns still forming or broken out within the last 8 weeks |
