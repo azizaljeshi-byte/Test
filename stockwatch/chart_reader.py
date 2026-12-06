@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from . import chart_groups
+from . import chart_daily
 from . import chart_html
 from . import chart_reader_patterns as patterns
 
@@ -228,6 +229,7 @@ def db_notes(d):
         second = "second low matches the first"
     notes = [
         f"pivot ${d['pivot']:.2f} ({d['pivot_kind']})",
+        *(d.get("daily_lines") or []),
         second,
         f"middle peak {abs(d['c_vs_a']):.1f}% {'below' if d['c_vs_a'] <= 0 else 'above'} the left peak (the book: a little below)",
     ]
@@ -284,7 +286,7 @@ def cup_notes(c, market=None):
         "drifting down": "handle lows drift down, which the book wants",
     }.get(c.get("handle_lows"), "handle under three weeks: too short to judge the lows")
     tight = c.get("tight_wk") or 0
-    notes = [
+    notes = list(c.get("daily_lines") or []) + [
         lows,
         (
             f"tight area: yes ({tight} weeks closing within 1.5% of the previous close)"
@@ -305,6 +307,11 @@ def cup_notes(c, market=None):
     if market:
         notes.append(market)
     return notes
+
+
+def daily_cell(item):
+    info = item.get("daily")
+    return f"{info['hit']:%Y-%m-%d}" if info else "not yet"
 
 
 def cup_status(cup):
@@ -409,6 +416,8 @@ def read_chart(
         daily.dropna(subset=[c for c in COLUMNS if c in daily])
     ) < len(daily):
         local_notes.append("Incomplete daily bars skipped (unknown).")
+    attach_daily(daily, complete, cups, dbs, flats)
+    attach_second_stage(complete, cups, dbs, flats)
     return Reading(
         ticker,
         weekly,
@@ -425,6 +434,91 @@ def read_chart(
         hide,
         overlap,
     )
+
+
+def attach_second_stage(complete, cups, dbs, flats, weeks=26):
+    """Book: a flat base is a second-stage base, after a 20% advance off a cup, saucer or double bottom.
+
+    Says which detected breakout the base follows (within `weeks` weeks before it starts). Information only."""
+    for f in flats:
+        starts = []
+        for ci, c in enumerate(cups):
+            if c.get("b") is not None and complete.index[c["b"]] < f["start"]:
+                starts.append((complete.index[c["b"]], f"{cup_word(c).lower()} #{ci+1}"))
+        for di, d in enumerate(dbs):
+            if d.get("break_wk") is not None and d["break_wk"] < f["start"]:
+                starts.append((d["break_wk"], f"double bottom #{di+1}"))
+        starts = [x for x in starts if (f["start"] - x[0]).days <= weeks * 7]
+        if starts:
+            when, name = max(starts)
+            f["follows"] = f"second-stage base: follows {name} (buy {when:%Y-%m-%d})"
+        else:
+            f["follows"] = "not after a detected cup, saucer or double bottom in the last 26 weeks (the book calls it a second-stage base)"
+
+
+def flat_flags(f):
+    """Short chart flags for a flat base."""
+    flags = []
+    if f.get("tight_wk", 0) >= patterns.READ["tight_weeks"]:
+        flags.append(f"tight {f['tight_wk']}wk")
+    if f.get("dry_x") is not None and f["dry_x"] <= patterns.READ["dry"]:
+        flags.append("dry-up")
+    return flags
+
+
+def flat_notes(f, last=None, average=None):
+    """Plain-English flat base notes: information only, never a rejection."""
+    lo, hi = patterns.FLAT["book_len"]
+    notes = [
+        f"pivot ${f['pivot']:.2f} (base high); low ${f['low']:.2f}",
+        f"{f['len']} weeks, {f['depth']:.1f}% deep (the book: {lo} to {hi} weeks, not over 10% to 15%)"
+        + ("; the square-box shape" if 4 <= f["len"] <= 7 and f["depth"] <= 15 else ""),
+        f"prior rise {f['rise']:.1f}% (the book: 20% or more)",
+        f["follows"] if f.get("follows") else "second-stage check unavailable",
+    ]
+    tight = f.get("tight_wk") or 0
+    notes.append(
+        f"tight closes: yes ({tight} weeks closing within 1.5% of the previous close)"
+        if tight >= patterns.READ["tight_weeks"]
+        else f"tight closes: no (longest run {tight} weeks)"
+    )
+    if f.get("dry_x") is not None:
+        yes = f["dry_x"] <= patterns.READ["dry"]
+        notes.append(f"volume dry-up in the base: {'yes' if yes else 'no'} (lowest week {f['dry_x']:.2f}x the ten-week average before it)")
+    notes.extend(f.get("daily_lines") or [])
+    if f.get("brk") is not None and f.get("volx") is not None:
+        notes.append(f"weekly breakout volume: {volume_label(f['volx'])}")
+    if f.get("brk") is not None and f.get("entry") is not None:
+        zone = buy_zone(f["entry"] / f["pivot"] - 1)
+        if zone:
+            notes.append(f"buy zone: {zone} (weekly close {(f['entry']/f['pivot']-1)*100:+.1f}% from the pivot)")
+    if f["status"] == "forming" and last is not None:
+        notes.append(f"vs 10-week line: {ten_week_position(last, average, f['pivot'])}")
+    if f.get("near"):
+        notes.append("outside or near the edge of the book's ranges: " + "; ".join(f["near"]))
+    return notes
+
+
+def attach_daily(daily, complete, cups, dbs, flats):
+    """Add the daily pivot-hit steps to every cup, double bottom and flat base that is forming or broke out."""
+    last = complete.index[-1]
+    items = []
+    for c in cups:
+        b = c.get("b")
+        items.append(
+            (c, c["pivot"], complete.index[c["k"]], complete.index[b] if b is not None else None)
+        )
+    for d in dbs:
+        items.append((d, d["pivot"], d["pivot_wk"], d.get("break_wk")))
+    for f in flats:
+        if f["status"] in ("forming", "break"):
+            k = f.get("brk")
+            items.append((f, f["pivot"], complete.index[f["hi_i"]], complete.index[k] if k is not None else None))
+    for item, pivot, anchor, confirm in items:
+        info = chart_daily.daily_break(daily, pivot, anchor, confirm, last)
+        item["daily"] = info
+        wclose = float(complete.Close.loc[confirm]) if confirm is not None else None
+        item["daily_lines"] = chart_daily.describe(info, pivot, confirm, wclose)
 
 
 TEN_WEEK_BAND = 0.02  # "right around" the 10-week average: a display band, not a rule
@@ -536,12 +630,10 @@ def build_report(reading):
         for c in r.cups:
             if c.get("b") is None:
                 lines.append(
-                    f"Buy needs a completed weekly close above ${c['pivot']:.2f}; 1.2x volume or more is a supporting sign.\n"
+                    f"Buy point: price trading up through ${c['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
                 )
-                if len(r.weekly) > len(w) and r.weekly.High.iloc[-1] > c["pivot"]:
-                    lines.append(
-                        "above the pivot this week (unfinished, not a buy yet)\n"
-                    )
+                lines.extend(f"- {n}" for n in c.get("daily_lines") or [])
+                lines.append("")
     else:
         lines.append("no cup forming now\n")
     for f in r.flats:
@@ -550,8 +642,10 @@ def build_report(reading):
                 f"Flat base forming: pivot ${f['pivot']:.2f}, {f['len']} weeks, {f['depth']:.1f}% deep.\n"
             )
             lines.append(
-                f"Buy needs a completed weekly close above ${f['pivot']:.2f}; 1.2x volume or more is a supporting sign.\n"
+                f"Buy point: price trading up through ${f['pivot']:.2f}; then a daily close above or around it, then a weekly close above it. 1.2x volume or more is a supporting sign.\n"
             )
+            lines.extend(f"- {n}" for n in f.get("daily_lines") or [])
+            lines.append("")
     lines.extend(["## Cups found", ""])
     cup_rows = []
     for c in sorted(r.cups, key=lambda c: c["i"]):
@@ -564,6 +658,7 @@ def build_report(reading):
                 f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
                 f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
                 _date(w.index[c["b"]]) if c.get("b") is not None else "forming",
+                daily_cell(c),
                 cup_status(c),
                 (
                     _fmt(c.get("buy_volx")) + "x"
@@ -583,7 +678,8 @@ def build_report(reading):
                 "Right rim",
                 "Cup",
                 "Handle",
-                "Buy week",
+                "Buy week (weekly close)",
+                "Pivot hit (daily)",
                 "Status / pivot",
                 "Buy volume",
                 "Near edge",
@@ -611,6 +707,14 @@ def build_report(reading):
             lines.append(f"**Double bottom #{di+1}** (left peak {_date(d['a_wk'])}, lows {_date(d['low1'])} and {_date(d['low2'])})")
             lines.extend(f"- {n}" for n in db_notes(d))
             lines.append("")
+    if r.flats:
+        lines.extend(["## Flat base notes", ""])
+        last_close = w.Close.iloc[-1]
+        ten = w.Close.rolling(10).mean().iloc[-1]
+        for fi, f in enumerate(r.flats):
+            lines.append(f"**Flat base #{fi+1}** ({_date(f['start'])} to {_date(f['end'])}, {f['status']})")
+            lines.extend(f"- {n}" for n in flat_notes(f, last_close, ten))
+            lines.append("")
     lines.extend(["## Other patterns", ""])
     other = [
         [
@@ -620,6 +724,7 @@ def build_report(reading):
             f"${d['pivot']:.2f}",
             d["status"],
             _date(d["break_wk"]) if d.get("break_wk") is not None else "n/a",
+            daily_cell(d),
             strength_at(r, d["break_wk"] if d.get("break_wk") is not None else w.index[-1]),
         ]
         for d in r.dbs
@@ -632,12 +737,16 @@ def build_report(reading):
             f"${f['pivot']:.2f}",
             f["status"],
             _date(w.index[f["brk"]]) if f["brk"] is not None else "n/a",
+            daily_cell(f) if f["status"] in ("forming", "break") else "n/a",
             strength_at(r, w.index[f["brk"]] if f["brk"] is not None else w.index[-1]),
         ]
         for f in r.flats
     ]
     lines.append(
-        _table(["Pattern", "Start", "End", "Pivot", "Status", "Break week", "Strength rating"], other)
+        _table(
+            ["Pattern", "Start", "End", "Pivot", "Status", "Break week (weekly close)", "Pivot hit (daily)", "Strength rating"],
+            other,
+        )
     )
     lines.extend(["## Also reads as", ""])
     lines.extend(
@@ -830,12 +939,8 @@ def render_chart(reading, output):
         label += "\nstrength " + strength_at(r, w.index[c["b"]] if c.get("b") is not None else w.index[-1])
         if ("cup", ci) in r.overlap:
             label += "\n" + r.overlap[("cup", ci)].replace("also reads as:", "also:")
-        if (
-            c.get("b") is None
-            and len(r.weekly) > len(w)
-            and x.High.iloc[-1] > c["pivot"]
-        ):
-            label += "\nabove the pivot this week (unfinished, not a buy yet)"
+        if chart_daily.short(c.get("daily")):
+            label += "\n" + chart_daily.short(c.get("daily"))
         pattern_labels.append(
             price.annotate(
                 label,
@@ -891,6 +996,8 @@ def render_chart(reading, output):
         if flags:
             label += "\n" + " | ".join(flags)
         label += "\nstrength " + strength_at(r, end if d.get("break_wk") is not None else w.index[-1])
+        if chart_daily.short(d.get("daily")):
+            label += "\n" + chart_daily.short(d.get("daily"))
         if ("db", i) in r.overlap:
             label += "\n" + r.overlap[("db", i)].replace("also reads as:", "also:")
         pattern_labels.append(
@@ -923,7 +1030,17 @@ def render_chart(reading, output):
         )
         pattern_labels.append(
             price.annotate(
-                f"Flat #{i+1}: {f['status']}, pivot ${f['pivot']:.2f}"
+                f"FLAT BASE #{i+1}{'*' if f.get('near') else ''}: "
+                + (
+                    f"BUY ${f['pivot']:.2f} ({volume_label(f.get('volx'))})"
+                    if f["brk"] is not None
+                    else f"{f['status']}, pivot ${f['pivot']:.2f}"
+                )
+                + f"\n{f['len']} wk, {f['depth']:.1f}% deep"
+                + ("\n" + " | ".join(flat_flags(f)) if flat_flags(f) else "")
+                + "\nstrength "
+                + strength_at(r, w.index[f["brk"]] if f["brk"] is not None else w.index[-1])
+                + ("\n" + chart_daily.short(f.get("daily")) if chart_daily.short(f.get("daily")) else "")
                 + (
                     "\n" + r.overlap[("flat", i)].replace("also reads as:", "also:")
                     if ("flat", i) in r.overlap
@@ -1015,9 +1132,16 @@ def render_chart(reading, output):
         loc="left",
     )
     price.set_ylabel("Price ($)")
-    price.set_ylim(x.Low.min() * 0.93, x.High.max() * (1.28 if r.cups else 1.12))
+    price.set_ylim(x.Low.min() * 0.93, x.High.max() * 1.4)
     price.legend(fontsize=7, loc="upper left")
     title = f"{r.ticker} | {_date(x.index[0])} to {_date(x.index[-1])} | pattern reader + quarterly EPS | {', '.join(sorted(set(visible_names))) or 'no pattern found'}"
+    g = getattr(r, "groups", None) or {}
+    if g.get("industry_top"):
+        i13, i52 = g["industry_ret"]
+        title += (
+            f"\n{g['industry']}: top {', '.join(t for t, _ in g['industry_top'])} | "
+            f"industry 13 wk {chart_groups._pct(i13)}, 52 wk {chart_groups._pct(i52)}"
+        )
     fig.suptitle(title, fontsize=11, y=0.995)
     for ax in axes:
         ax.spines[["top", "right"]].set_visible(False)
@@ -1030,56 +1154,86 @@ def render_chart(reading, output):
         x.index[0] - pd.Timedelta(days=7), x.index[-1] + pd.Timedelta(days=25)
     )
     fig.tight_layout(rect=(0, 0, 1, 0.98))
-    _separate_pattern_labels(fig, price, pattern_labels)
+    _separate_pattern_labels(fig, price, pattern_labels, x)
     fig.savefig(output, dpi=140, bbox_inches="tight")
     plt.close(fig)
 
 
-def _separate_pattern_labels(fig, ax, labels):
-    """Stagger pattern boxes by their actual rendered size, not just their number."""
+def _separate_pattern_labels(fig, ax, labels, bars=None):
+    import matplotlib.dates as md
+
+    """Place pattern boxes where they cover neither other boxes nor candles.
+
+    `bars` is the weekly frame; each candle is treated as an obstacle. If no
+    clear spot exists the box with the least candle cover is used.
+    """
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     placed = []
     bounds = ax.get_window_extent(renderer)
+    candles = []
+    if bars is not None and len(bars):
+        left = ax.transData.transform(
+            np.column_stack([md.date2num(bars.index) - 2.5, bars.Low.to_numpy()])
+        )
+        right = ax.transData.transform(
+            np.column_stack([md.date2num(bars.index) + 2.5, bars.High.to_numpy()])
+        )
+        candles = np.column_stack([left[:, 0], left[:, 1], right[:, 0], right[:, 1]])
+
+    def box_of(label):
+        label.update_positions(renderer)
+        label.update_bbox_position_size(renderer)
+        patch = label.get_bbox_patch()
+        return (
+            patch.get_window_extent(renderer)
+            if patch is not None
+            else label.get_window_extent(renderer)
+        )
+
+    def candle_cover(box):
+        if not len(candles):
+            return 0
+        hit = (
+            (candles[:, 0] < box.x1)
+            & (candles[:, 2] > box.x0)
+            & (candles[:, 1] < box.y1)
+            & (candles[:, 3] > box.y0)
+        )
+        return int(hit.sum())
+
+    offsets = sorted(
+        ((dx, dy) for dy in range(-330, 331, 12) for dx in range(-260, 261, 20)),
+        key=lambda o: (abs(o[0]) * 0.6 + abs(o[1]), o),
+    )
     for label in labels:
         base_x, base_y = label.get_position()
-        selected = None
-        for dy in (0, 24, -24, 48, -48, 72, -72, 96, -96, 120, -120, 150, -150, 180, -180, 210, -210):
-            for dx in (0, -40, 40, -80, 80, -120, 120, -170, 170, -230, 230):
-                label.set_position((base_x + dx, base_y + dy))
-                label.update_positions(renderer)
-                label.update_bbox_position_size(renderer)
-                patch = label.get_bbox_patch()
-                box = (
-                    patch.get_window_extent(renderer)
-                    if patch is not None
-                    else label.get_window_extent(renderer)
-                )
-                if (
-                    box.x0 < bounds.x0
-                    or box.x1 > bounds.x1
-                    or box.y0 < bounds.y0
-                    or box.y1 > bounds.y1
-                ):
-                    continue
-                if not any(
-                    box.expanded(1.03, 1.15).overlaps(other) for other in placed
-                ):
-                    selected = box
-                    break
-            if selected is not None:
+        best, best_key = None, None
+        for dx, dy in offsets:
+            label.set_position((base_x + dx, base_y + dy))
+            box = box_of(label)
+            if (
+                box.x0 < bounds.x0
+                or box.x1 > bounds.x1
+                or box.y0 < bounds.y0
+                or box.y1 > bounds.y1
+            ):
+                continue
+            if any(box.expanded(1.03, 1.15).overlaps(o) for o in placed):
+                continue
+            cover = candle_cover(box)
+            key = (cover, abs(dx) * 0.6 + abs(dy))
+            if best_key is None or key < best_key:
+                best, best_key = (dx, dy, box), key
+            if cover == 0:
                 break
-        if selected is None:
+        if best is None:
             label.set_position((base_x, base_y))
-            label.update_positions(renderer)
-            label.update_bbox_position_size(renderer)
-            patch = label.get_bbox_patch()
-            selected = (
-                patch.get_window_extent(renderer)
-                if patch is not None
-                else label.get_window_extent(renderer)
-            )
-        placed.append(selected)
+            best = (0, 0, box_of(label))
+        else:
+            label.set_position((base_x + best[0], base_y + best[1]))
+            box_of(label)
+        placed.append(best[2])
 
 
 def main(argv=None):

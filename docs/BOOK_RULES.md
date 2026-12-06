@@ -23,7 +23,7 @@ Read this before every chart test or pattern change. It is the single place for 
 |---|---|
 | Cup with handle | Closed 1 Dec 2026: rules, notes, tests and 10-week note done |
 | Double bottom | Closed 1 Dec 2026: handle, forming, undercut and volume notes done; gap widened |
-| Flat base | Next after the double bottom |
+| Flat base | Built 2 Dec 2026, awaiting owner tests |
 | Others (4 or 5 more) | Not started; owner supplies the book pages |
 
 One pattern at a time: finish and close a pattern before starting the next. Each pattern gets a section here, a detector with tests on reference examples, a chart label, and a line in the overlap order.
@@ -42,7 +42,11 @@ One pattern at a time: finish and close a pattern before starting the next. Each
 | Handle closes vs 10-week line | above | up to 3% below |
 
 - **Pivot** = the handle high, the resistance to break.
-- **BUY** = the first completed weekly close above the pivot, within 8 weeks of the handle. Volume does not decide it. A wick above that closes back below does not count.
+- **BUY** (changed 2 Dec 2026, owner's decision, option C). The book buys as price trades up through the pivot, so the steps are:
+  1. **Pivot hit (daily)**: the first day after the pivot was set whose high is above it. This is the buy point, at the pivot price (the open if it gapped above). The label says `BUY $pivot` and shows the date.
+  2. **Daily close**: the first day from the hit that closes above the pivot, or around it (within 1% under; a working number, not the book's).
+  3. **Weekly close**: the first completed weekly close above the pivot, within 8 weeks of the handle. This stays the final confirmation, and a wick that closes back below does not confirm.
+  Hit-day volume is shown against the 50-day average (the book looks for about 40% to 50% more; flag at 1.4x). Flag only. The weekly 1.2x label stays. The hit is shown for cups, saucers, double bottoms and flat bases that are forming or broke out; the weekly rules decide which patterns exist.
 - **Volume label** on the BUY: `strong volume Nx` at 1.2x or more, `light volume Nx` below 1.2x (against the previous 10-week average). Flag only.
 - One cup per left rim and per right rim. A forming cup is never hidden behind an older one.
 
@@ -81,6 +85,16 @@ How the reader follows it (everything below is a note or flag unless stated):
 Constant `FLAT`: 3 to 40 weeks, high-to-low depth within 15%, after a prior advance of 20% or more (26-week lookback), break within 8 weeks, volume 1.2x as the supporting sign.
 
 ## Overlaps
+Flat base from the book pages (2 Dec 2026; the owner's words on length):
+- Depth: hard limit 15% high to low (book: 10% to 15%).
+- Length: the book says 5 to 7 weeks; the owner accepts 3 to 7. 5 to 7 is the clean range; 3 to 4 is flagged "short", over 7 is flagged "longer than the book's 5 to 7 weeks". Flagged, never rejected.
+- Prior advance: 20% or more (book). 15% to 20% is kept and flagged. Missing advance below 15%: not shown.
+- Second stage: a note says whether it follows a cup, saucer or double bottom in the last 26 weeks.
+- Tight closes (1.5%), volume dry-up (lowest week against the ten-week average before) and volume higher than before the base are notes/flags, not filters.
+- Buy point: base high. Breakout volume and the daily pivot hit follow the BUY rule above.
+- Square-box note when the base is 4 to 7 weeks and within 15%.
+- Known limit: the window is the longest stretch within 15%, so it can include the last weeks of the advance and read longer than the sideways part.
+
 Priority: cup with handle, then double bottom, then flat base. When two patterns cover 50% or more of the same stretch, show the higher one and add "also reads as". Same-kind patterns hide each other only when one lies 85% or more inside the other.
 
 ## Earnings strip
@@ -88,8 +102,7 @@ Quarterly EPS year over year. A solid dot uses a verified release date; a hollow
 
 ## Deliberately not done
 - No add, sell or exit signals. The Stop & Shop page shows adds on big volume and on the 1st and 2nd pullback to the 10-week line; for now only the 10-week note above exists.
-- Not adopting the book's 40% to 50% breakout-volume rule; the weekly 1.2x label stays.
-- No daily breakout-day volume figure.
+- Breakout-day volume now shown from daily bars against the 50-day average (flag at 1.4x); the weekly 1.2x label stays.
 - Dry-up at the cup low was dropped (it showed on only 3 of 25 reference cups).
 - "Wide and erratic" warning: held until it can be tested against outcomes.
 

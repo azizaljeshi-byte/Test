@@ -14,6 +14,7 @@ from stockwatch.chart_reader_patterns import (
     cups_all,
     distinct,
     find,
+    flat_near,
     flat_bases,
     resolve,
     resolve_overlaps,
@@ -112,7 +113,15 @@ def test_inclusive_locked_bands():
         win=3, gap=(4, 80), match=0.05, rise=0.08, decline=0.15, lookback=26, wait=12
     )
     assert FLAT == dict(
-        minlen=3, maxlen=40, depth=0.15, rise=0.20, prior=26, wait=8, volx=1.2
+        minlen=3,
+        maxlen=40,
+        depth=0.15,
+        rise=0.20,
+        rise_near=0.15,
+        prior=26,
+        wait=8,
+        volx=1.2,
+        book_len=(5, 7),
     )
 
 
@@ -171,6 +180,7 @@ def test_resolve_is_pure_and_flat_and_double_outputs_are_consistent():
     expected_flats = distinct(flat_bases(weekly))
     for row in expected_flats:
         row["status"] = status(weekly, row)
+        row["near"] = flat_near(row)
     assert flats == expected_flats
     assert isinstance(hidden, set) and isinstance(notes, dict)
     pd.testing.assert_frame_equal(weekly, original)
