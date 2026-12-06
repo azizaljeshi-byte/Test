@@ -166,7 +166,7 @@ def market_notes(reading):
         if hit:
             a, b, f = min(hit, key=lambda e: e[2])
             out[ci] = (
-                f"handle fell {c['handle_depth']:.1f}% while the S&P 500 was in a {f*100:.0f}% pullback "
+                f"handle fell {c['handle_depth']:.1f}% while the {BENCH['name']} was in a {f*100:.0f}% pullback "
                 f"({_date(a)} to {_date(b)}): the drop may come from the market, not the stock"
             )
     return out
@@ -276,7 +276,7 @@ def cup_flags(c, market=False):
     if zone in ("extended", "too late"):
         flags.append(f"{zone} +{c['buy_ext']*100:.0f}%")
     if market:
-        flags.append("S&P pullback")
+        flags.append(("S&P" if BENCH["tag"] == "SPY" else BENCH["name"]) + " pullback")
     return flags
 
 
@@ -359,6 +359,10 @@ def _table(headers, rows):
         )
         + "\n"
     )
+
+
+BENCH = {"name": "S&P 500", "tag": "SPY"}  # the market line; Russell stocks use IWM (set in main)
+BENCH_NAMES = {"IWM": "Russell 2000", "SPY": "S&P 500"}
 
 
 @dataclass
@@ -528,7 +532,7 @@ def held_steady(complete, spans, lo, hi):
     if best:
         a, b, f, ret = best
         return [
-            f"strength: held steady in the S&P 500's {abs(f)*100:.0f}% pullback ({_date(a)} to {_date(b)}): the stock {ret*100:+.1f}%"
+            f"strength: held steady in the {BENCH['name']}'s {abs(f)*100:.0f}% pullback ({_date(a)} to {_date(b)}): the stock {ret*100:+.1f}%"
         ]
     return []
 
@@ -635,7 +639,7 @@ def bob_note(f):
     a, z, fall = b["market"]
     out = [
         f"base on top of a base: sits just above {b['name']} (broke out {_date(b['brk'])}, pivot ${b['pivot']:.2f}); "
-        f"the stock gained {b['adv']:.0f}% from that pivot while the S&P 500 fell {abs(fall)*100:.0f}% ({_date(a)} to {_date(z)}). "
+        f"the stock gained {b['adv']:.0f}% from that pivot while the {BENCH['name']} fell {abs(fall)*100:.0f}% ({_date(a)} to {_date(z)}). "
         "The book: the base forms while the market makes new lows, and the stock is often one of the first to a new high after it"
     ]
     if b["near"]:
@@ -656,7 +660,7 @@ def asc_notes(f, last=None, average=None):
         f"{f['len']} weeks (the book's examples: 11 to 14 weeks)",
         f"prior rise {f['rise']:.0f}% (the book: it follows a run off an earlier base)",
         f["follows"] if f.get("follows") else "second-stage check unavailable",
-        f"market: {f.get('market_hits', 0)} of 3 pullbacks overlapped an S&P 500 decline (the book: each occurs while the market declines)",
+        f"market: {f.get('market_hits', 0)} of 3 pullbacks overlapped a {BENCH['name']} decline (the book: each occurs while the market declines)",
     ]
     tight = f.get("tight_wk") or 0
     notes.append(
@@ -847,9 +851,9 @@ def build_report(reading):
     if len(matched) >= 2:
         stock_return = (matched.stock.iloc[-1] / matched.stock.iloc[0] - 1) * 100
         spy_return = (matched.spy.iloc[-1] / matched.spy.iloc[0] - 1) * 100
-        returns = f"{r.ticker} {stock_return:+.1f}% vs S&P 500 {spy_return:+.1f}%"
+        returns = f"{r.ticker} {stock_return:+.1f}% vs {BENCH['name']} {spy_return:+.1f}%"
     else:
-        returns = "stock vs S&P 500 unknown (no shared window)"
+        returns = f"stock vs {BENCH['name']} unknown (no shared window)"
     lines = [
         f"# {r.ticker} — {_date(w.index[-1])}, close ${w.Close.iloc[-1]:.2f}; {returns}",
         "",
@@ -1019,7 +1023,7 @@ def build_report(reading):
             f"Relative strength now vs 13 weeks ago: {change(13)}; vs 52 weeks ago: {change(52)}.\n"
         )
     else:
-        lines.append("Relative strength: n/a (SPY unavailable).\n")
+        lines.append(f"Relative strength: n/a ({BENCH['tag']} unavailable).\n")
     earnings = r.earnings[-4:]
     lines.append(
         _table(
@@ -1052,6 +1056,35 @@ def build_report(reading):
     )
     lines.extend(r.notes)
     return "\n".join(lines).rstrip() + "\n"
+
+
+def cup_shape(w, c, steps=24):
+    """Smooth U for the cup and a small arc for the handle, as (day numbers, prices).
+    Drawn only to show what the reader captured: rim, low, rim, handle."""
+    import numpy as np
+    import matplotlib.dates as md
+
+    xi, xj, xk = (md.date2num(w.index[c[k]]) for k in ("i", "j", "k"))
+    left, low, right = w.High.iloc[c["i"]], w.Low.iloc[c["j"]], w.High.iloc[c["k"]]
+    t = np.linspace(0, 1, steps)
+    bend = (1 + np.cos(np.pi * t)) / 2
+    cx = list(xi + (xj - xi) * t) + list(xj + (xk - xj) * t[1:])
+    cy = list(low + (left - low) * bend) + list(right + (low - right) * bend[1:])
+    hx, hy = [], []
+    h = c.get("handle_wk") or 0
+    if h:
+        seg = w.iloc[c["k"] + 1 : c["k"] + h + 1]
+        if len(seg):
+            hl = seg.Low.min()
+            xl = md.date2num(seg.Low.idxmin())
+            xe = md.date2num(seg.index[-1])
+            if xe <= xl:
+                xe = xl + 3
+            u = np.linspace(0, 1, steps)
+            d1 = (1 - np.cos(np.pi * u)) / 2
+            hx = list(xk + (xl - xk) * u) + list(xl + (xe - xl) * u[1:])
+            hy = list(right + (hl - right) * d1) + list(hl + (c["pivot"] - hl) * d1[1:])
+    return cx, cy, hx, hy
 
 
 def render_chart(reading, output):
@@ -1100,7 +1133,7 @@ def render_chart(reading, output):
         label="40-week average",
     )
     market.legend(fontsize=7, loc="upper left")
-    market.set_ylabel("S&P 500 / SPY ($)")
+    market.set_ylabel(f"{BENCH['name']} / {BENCH['tag']} ($)")
     for peak, trough, fall in episodes(r.spy.Close):
         if trough < x.index[0]:
             continue
@@ -1164,7 +1197,14 @@ def render_chart(reading, output):
         visible_names.append(patterns.cup_name(c["cup_wk"]))
         dates = [w.index[c[k]] for k in ("i", "j", "k")]
         values = [w.High.iloc[c["i"]], w.Low.iloc[c["j"]], w.High.iloc[c["k"]]]
-        price.plot(dates, values, color=PURPLE, linestyle=":", linewidth=1)
+        price.plot(dates, values, color=PURPLE, linestyle=":", linewidth=0.8)
+        cx, cy, hx, hy = cup_shape(w, c)
+        price.plot(cx, cy, color=PURPLE, linewidth=2.6, alpha=0.75, zorder=4)
+        if hx:
+            price.plot(hx, hy, color=ORANGE, linewidth=2.6, alpha=0.85, zorder=4)
+        price.annotate("cup", (md.date2num(dates[1]), values[1]), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=7, color=PURPLE, fontweight="bold")
+        if hx:
+            price.annotate("handle", (hx[len(hx) // 2], min(hy)), xytext=(0, -14), textcoords="offset points", ha="center", fontsize=7, color=ORANGE, fontweight="bold")
         price.scatter(
             [dates[0], dates[2]], [values[0], values[2]], color=ORANGE, marker="o", s=28
         )
@@ -1219,9 +1259,13 @@ def render_chart(reading, output):
             [d["a_wk"], d["low1"], d["mid_wk"], d["low2"]],
             [d["a_high"], w.Low.loc[d["low1"]], d["mid"], w.Low.loc[d["low2"]]],
             color=PURPLE,
-            linestyle=":",
-            linewidth=1,
+            linestyle="-",
+            linewidth=2.6,
+            alpha=0.75,
+            zorder=4,
         )
+        for tag, wk, val in (("low 1", d["low1"], w.Low.loc[d["low1"]]), ("middle", d["mid_wk"], d["mid"]), ("low 2", d["low2"], w.Low.loc[d["low2"]])):
+            price.annotate(tag, (wk, val), xytext=(0, -14 if tag != "middle" else 7), textcoords="offset points", ha="center", fontsize=7, color=PURPLE, fontweight="bold")
         price.scatter(
             [d["low1"], d["low2"]],
             [w.Low.loc[d["low1"]], w.Low.loc[d["low2"]]],
@@ -1317,7 +1361,7 @@ def render_chart(reading, output):
             color=RED,
             linewidth=1,
         )
-    relative.set_ylabel("Relative strength\nvs S&P 500")
+    relative.set_ylabel(f"Relative strength\nvs {BENCH['name']}")
     if len(r.weekly) > len(w):
         for ax in (price, volume):
             ax.axvspan(
@@ -1496,6 +1540,8 @@ def main(argv=None):
     parser.add_argument("--eps", default="data/quarterly_eps.csv")
     parser.add_argument("--out", default="charts")
     parser.add_argument("--months", type=int, default=60)
+    parser.add_argument("--benchmark", default="SPY", help="market line: SPY (S&P 500) or IWM (Russell 2000)")
+    parser.add_argument("--benchmark-prices", default=None, help="price file holding the benchmark (default: --prices)")
     args = parser.parse_args(argv)
     if args.months < 1:
         parser.error("--months must be positive")
@@ -1508,9 +1554,19 @@ def main(argv=None):
     except (OSError, ValueError, pickle.UnpicklingError, EOFError) as exc:
         print(f"Cannot read local research files: {exc}")
         return 1
-    if "SPY" not in prices:
-        print("Cannot chart: SPY is missing from the local price file")
+    tag = args.benchmark.upper()
+    bench = prices
+    if args.benchmark_prices:
+        try:
+            with Path(args.benchmark_prices).open("rb") as f:
+                bench = pickle.load(f)
+        except (OSError, pickle.UnpicklingError, EOFError) as exc:
+            print(f"Cannot read benchmark prices: {exc}")
+            return 1
+    if tag not in bench or "SPY" not in prices:
+        print(f"Cannot chart: {tag if tag not in bench else 'SPY'} is missing from the local price file")
         return 1
+    BENCH["tag"], BENCH["name"] = tag, BENCH_NAMES.get(tag, tag)
     output = Path(args.out)
     output.mkdir(parents=True, exist_ok=True)
     try:
@@ -1534,7 +1590,7 @@ def main(argv=None):
             reading = read_chart(
                 ticker,
                 prices[ticker],
-                prices["SPY"],
+                bench[tag],
                 earnings.get(ticker, []),
                 args.prices,
                 args.months,
