@@ -30,3 +30,19 @@ def test_benchmark_names_and_missing_benchmark(tmp_path, capsys):
     assert cr.main(["AAA", "--prices", str(f), "--eps", str(tmp_path / "e.csv"), "--out", str(tmp_path), "--benchmark", "IWM"]) == 1
     assert "IWM is missing" in capsys.readouterr().out
     assert cr.BENCH["tag"] == "SPY"
+
+
+def test_recent_break_rows_lists_a_fresh_hit_and_skips_old_ones():
+    import types
+    import pandas as pd
+    from stockwatch import chart_reader as cr
+
+    weeks = pd.date_range("2026-09-04", periods=14, freq="W-FRI")
+    complete = pd.DataFrame({"Close": [20.0] * 13 + [22.06]}, index=weeks)
+    hit = lambda day: dict(hit=pd.Timestamp(day), close_day=pd.Timestamp(day), close_px=22.0)
+    fresh = dict(status="break", pivot=22.0, brk=13, htf=False, daily=hit("2026-11-30"))
+    old = dict(status="break", pivot=19.85, brk=2, htf=False, daily=hit("2026-09-14"))
+    reading = types.SimpleNamespace(ticker="X", complete=complete, cups=[], dbs=[], flats=[old, fresh])
+    rows = cr.recent_break_rows(reading)
+    assert len(rows) == 1
+    assert rows[0][2] == "$22.00" and rows[0][3] == "2026-11-30" and rows[0][-1] == "in the buy zone"

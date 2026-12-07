@@ -841,6 +841,50 @@ def _after_buy(w, cup):
     return (w.Close.iloc[-1] / entry - 1) * 100, fall if math.isfinite(fall) else None
 
 
+def recent_break_rows(reading, weeks=4):
+    """Patterns whose daily pivot hit came in the last `weeks` weeks, newest hit first.
+
+    Information only: it surfaces a fresh breakout that the "Forming now" table (patterns still under
+    their pivot) leaves out, so a far-off forming pattern never hides one."""
+    w = reading.complete
+    last_wk = w.index[-1]
+    since = last_wk - pd.Timedelta(weeks=weeks)
+    last = float(w.Close.iloc[-1])
+    items = []
+    for c in reading.cups:
+        b = c.get("b")
+        items.append((f"{cup_word(c).lower()} with handle", c, c["pivot"], w.index[b] if b is not None else None))
+    for d in reading.dbs:
+        items.append(("double bottom", d, d["pivot"], d.get("break_wk")))
+    for f in reading.flats:
+        if f["status"] in ("forming", "break"):
+            k = f.get("brk")
+            items.append((flat_name(f), f, f["pivot"], w.index[k] if k is not None else None))
+    rows = []
+    for name, item, pivot, confirm in items:
+        info = item.get("daily")
+        if not info or pd.Timestamp(info["hit"]) < since:
+            continue
+        ext = last / pivot - 1
+        rows.append(
+            (
+                pd.Timestamp(info["hit"]),
+                [
+                    reading.ticker,
+                    name,
+                    f"${pivot:.2f}",
+                    f"{info['hit']:%Y-%m-%d}",
+                    f"{info['close_day']:%Y-%m-%d}" if info.get("close_day") is not None else "not yet",
+                    f"{confirm:%Y-%m-%d}" if confirm is not None else "waiting",
+                    f"{ext*100:+.1f}%",
+                    buy_zone(ext) or "below the pivot",
+                ],
+            )
+        )
+    rows.sort(key=lambda r: r[0], reverse=True)
+    return [r[1] for r in rows]
+
+
 def build_report(reading):
     r, w = reading, reading.complete
     shown = w.loc[w.index >= r.start]
@@ -858,9 +902,21 @@ def build_report(reading):
         f"# {r.ticker} — {_date(w.index[-1])}, close ${w.Close.iloc[-1]:.2f}; {returns}",
         "",
         *chart_groups.report_lines(r.groups),
-        "## Forming now",
-        "",
     ]
+    recent = recent_break_rows(r)
+    if recent:
+        lines.extend(
+            [
+                "## Broke out in the last 4 weeks",
+                "",
+                _table(
+                    ["Ticker", "Pattern", "Pivot", "Pivot hit (daily)", "Daily close", "Weekly close", "Last close vs pivot", "Buy zone"],
+                    recent,
+                ),
+                "",
+            ]
+        )
+    lines.extend(["## Forming now", ""])
     rows = forming_rows(r)
     if rows:
         lines.append(
