@@ -637,13 +637,14 @@ def attach_faulty_flags(complete, cups, dbs, flats):
 
 SUPPLY_YEARS_WEEKS = 104  # book: supply areas more than two years old create less resistance
 SUPPLY_DROP = 0.20  # working number: the old peak counts as supply when the stock later fell 20% or more from it
+SUPPLY_CLOSES = 2  # working number: the supply is cleared after this many weekly closes in a row above the old peak
 SUPPLY_NEAR = 0.30  # working number: only supply whose bottom is within 30% above the pivot is flagged
 
 
 def overhead_supply(complete, pivot, start):
     """Book (what is overhead supply, page 149 to 150): the old peak zone above the pivot that the stock fell from.
 
-    Looks at the two years before the base starts. Returns (flag, note) or None. Information only, never a rejection."""
+    Looks at the two years before the base starts. Returns (flag, note, zone) or None. Information only, never a rejection."""
     w = complete.loc[:start].iloc[:-1].iloc[-SUPPLY_YEARS_WEEKS:]
     if len(w) < 8 or not pivot:
         return None
@@ -658,10 +659,21 @@ def overhead_supply(complete, pivot, start):
     low = max(float(near.Low.min()), pivot)
     if low > pivot * (1 + SUPPLY_NEAR):
         return None
+    since = complete.loc[start:].Close
+    above = (since > peak).astype(int)
+    cleared = bool((above.rolling(SUPPLY_CLOSES).sum() >= SUPPLY_CLOSES).any())
+    zone = dict(low=low, high=peak, peak_wk=peak_wk, cleared=cleared)
+    if cleared:
+        return (
+            "SUPPLY CLEARED",
+            f"PLUS: SUPPLY CLEARED: {SUPPLY_CLOSES} weekly closes in a row above the old peak zone ${low:.2f} to ${peak:.2f} (peak of {_date(peak_wk)}); the book: a stock that fights through its overhead supply may be safer to buy",
+            zone,
+        )
     where = "the pivot is inside the zone" if low <= pivot else f"starts {(low / pivot - 1) * 100:.0f}% above the pivot"
     return (
         "OVERHEAD SUPPLY",
         f"RISK: OVERHEAD SUPPLY ${low:.2f} to ${peak:.2f} (old peak of {_date(peak_wk)}, the stock fell {(1 - float(after.Low.min()) / peak) * 100:.0f}% from it): {where}; sellers wanting to break even are likely there",
+        zone,
     )
 
 
@@ -679,6 +691,7 @@ def attach_overhead_supply(complete, cups, dbs, flats):
         if got:
             item["risk_flags"] = list(item.get("risk_flags") or []) + [got[0]]
             item["vol_pts"] = list(item.get("vol_pts") or []) + [got[1]]
+            item["supply"] = got[2]
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):
@@ -1600,6 +1613,22 @@ def render_chart(reading, output):
         fontsize=7,
         loc="left",
     )
+    drawn = set()
+    for item in list(r.cups) + list(r.dbs) + list(r.flats):
+        z = item.get("supply")
+        if not z or (round(z["low"], 1), round(z["high"], 1)) in drawn:
+            continue
+        drawn.add((round(z["low"], 1), round(z["high"], 1)))
+        left = max(z["peak_wk"], x.index[0])
+        col = GREEN if z["cleared"] else RED
+        price.add_patch(
+            Rectangle((md.date2num(left), z["low"]), max(4, (x.index[-1] - left).days), z["high"] - z["low"], color=col, alpha=0.07, zorder=0)
+        )
+        price.text(
+            md.date2num(left) + 3, z["low"], ("SUPPLY CLEARED" if z["cleared"] else "OVERHEAD SUPPLY") + f" \\${z['low']:.0f} to \\${z['high']:.0f}",
+            ha="left", va="top", fontsize=7, color=col, fontweight="bold",
+            bbox=dict(facecolor="white", edgecolor="none", alpha=0.7, pad=1),
+        )
     price.set_ylabel("Price ($)")
     price.set_ylim(x.Low.min() * 0.93, x.High.max() * 1.4)
     price.legend(fontsize=7, loc="upper left")

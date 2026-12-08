@@ -93,3 +93,12 @@ def test_overhead_supply_is_silent_at_a_new_high_or_when_far_above():
     w = _supply_frame()
     assert cr.overhead_supply(w, 120.0, w.index[40]) is None  # pivot above the old peak: no supply
     assert cr.overhead_supply(w, 40.0, w.index[40]) is None  # zone starts far above the pivot (more than 30%)
+
+
+def test_overhead_supply_becomes_cleared_after_two_closes_above_the_peak():
+    from stockwatch import chart_reader as cr
+
+    w = _supply_frame()
+    w.iloc[-2:, w.columns.get_loc("Close")] = 120.0
+    got = cr.overhead_supply(w, 70.0, w.index[40])
+    assert got[0] == "SUPPLY CLEARED" and got[1].startswith("PLUS") and got[2]["cleared"]

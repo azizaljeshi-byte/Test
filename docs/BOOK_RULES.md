@@ -207,3 +207,7 @@ The book: an old peak the stock fell from leaves sellers who want to break even 
 | Flagged | the zone bottom is within this distance above the pivot (or the pivot is inside the zone) | 30% |
 
 Chart label and report tables show "OVERHEAD SUPPLY"; the RISK note gives the zone prices and the gap to the pivot. No supply flag at a new high. The reader does not judge how heavy the supply is.
+
+### Supply cleared and the zone band
+
+If 2 weekly closes in a row (working number) sit above the old peak since the base started, the flag becomes "SUPPLY CLEARED" (a PLUS note, green band) instead of "OVERHEAD SUPPLY" (RISK, red band). The book: a stock that fights through its overhead supply may be safer to buy. The band is drawn from the old peak week to the last candle, labelled at its left end. Flag only.
