@@ -171,12 +171,25 @@ Book: midway along a move up, after a run off an earlier base, a stock makes thr
 | Wait | | up to 12 weeks after the third low for the new high (**working number**); a close more than 3% under the C low = broke down |
 Chart label "ASCENDING BASE" with A, B, C marked under the three lows. Over the same weeks it outranks a flat base ("also reads as a flat base").
 
-## Heavy volume on a falling price (warning only)
+## Heavy volume on a falling price (RISK flag, flag only)
 
-The book: volume during a base is fine unless it is heavy volume on a falling price. The reader shows this as a **warning note**, never a rejection and never a score change.
+The book: volume during a base is fine unless it is heavy volume on a falling price. The reader shows this as a **RISK flag** (chart label "HEAVY SELLING", report table, risk note: the base may be breaking, risky to enter), never a rejection and never a score change.
 
 | Working number (mine, not the book's) | Value |
 | --- | --- |
 | Heavy | a down day (close under the previous close) on 1.5x the 50-day average volume or more |
 | Window | the last 40 sessions, from the pattern start |
 | Applies to | patterns still forming or broken out within the last 8 weeks |
+
+## Faulty-pattern flags (book pages 146 to 148; flags only, no detector change)
+
+Each adds a short chart flag, a report "Risk flags" entry and a RISK note. None rejects a pattern or changes a score.
+
+| Flag | Rule | Working number (mine) |
+| --- | --- | --- |
+| HEAVY SELLING | heavy volume on down days inside the base (section above) | 1.5x the 50-day average |
+| LOWER HALF | cups and flat bases only: most weekly closes sit below the mid-point of the base | 70% or more of weeks |
+| SHORT BASE n wk | double bottom base under the book's 7 to 8 week minimum | under 7 weeks |
+| THREE BOTTOMS | a third low within 5% of the double bottom's lows, after a rally of 8% or more (triple bottom: weaker than a double bottom) | 5% match, 8% rally |
+
+Not added: head and shoulders and triple bottom as patterns (owner decision).

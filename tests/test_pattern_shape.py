@@ -45,4 +45,26 @@ def test_recent_break_rows_lists_a_fresh_hit_and_skips_old_ones():
     reading = types.SimpleNamespace(ticker="X", complete=complete, cups=[], dbs=[], flats=[old, fresh])
     rows = cr.recent_break_rows(reading)
     assert len(rows) == 1
-    assert rows[0][2] == "$22.00" and rows[0][3] == "2026-11-30" and rows[0][-1] == "in the buy zone"
+    assert rows[0][2] == "$22.00" and rows[0][3] == "2026-11-30" and rows[0][-2] == "in the buy zone" and rows[0][-1] == "none"
+
+
+def test_attach_faulty_flags_marks_short_base_triple_and_heavy():
+    import pandas as pd
+    from stockwatch import chart_reader as cr
+
+    idx = pd.date_range("2026-01-02", periods=12, freq="W-FRI")
+    w = pd.DataFrame({"Close": [10.0] * 12, "High": [11.0] * 12, "Low": [9.0] * 12}, index=idx)
+    db = {"a_wk": idx[0], "break_wk": None, "base_wk": 5, "third_low": True, "heavy": True}
+    cr.attach_faulty_flags(w, [], [db], [])
+    assert db["risk_flags"] == ["HEAVY SELLING", "SHORT BASE 5wk", "THREE BOTTOMS"]
+    assert all(n.startswith("RISK") for n in db["vol_pts"])
+
+
+def test_lower_half_share_flags_a_base_that_sits_low():
+    import pandas as pd
+    from stockwatch import chart_reader as cr
+
+    idx = pd.date_range("2026-01-02", periods=8, freq="W-FRI")
+    closes = [20, 10, 10, 10, 10, 10, 10, 20]
+    w = pd.DataFrame({"Close": closes, "High": closes, "Low": closes}, index=idx)
+    assert cr.lower_half_share(w, idx[0], idx[-1]) > cr.LOWER_HALF

@@ -215,6 +215,7 @@ def db_flags(d):
     zone = buy_zone(d.get("buy_ext"))
     if zone and zone != "in the buy zone":
         flags.append(f"{zone} {d['buy_ext']*100:+.0f}%")
+    flags.extend(d.get("risk_flags") or [])
     return flags
 
 
@@ -277,6 +278,7 @@ def cup_flags(c, market=False):
         flags.append(f"{zone} +{c['buy_ext']*100:.0f}%")
     if market:
         flags.append(("S&P" if BENCH["tag"] == "SPY" else BENCH["name"]) + " pullback")
+    flags.extend(c.get("risk_flags") or [])
     return flags
 
 
@@ -425,6 +427,7 @@ def read_chart(
     attach_daily(daily, complete, cups, dbs, flats)
     attach_second_stage(complete, cups, dbs, flats)
     attach_volume_points(complete, cups, dbs, flats, spy.Close, daily)
+    attach_faulty_flags(complete, cups, dbs, flats)
     attach_base_on_base(complete, cups, dbs, flats, spy.Close)
     attach_asc_market(complete, flats, spy.Close)
     for f in flats:
@@ -507,7 +510,7 @@ def heavy_selling(daily, start, end=None):
     shown = ", ".join(
         f"{_date(d)} {(close[d] / close.shift(1)[d] - 1) * 100:+.1f}% on {x[d]:.1f}x" for d in list(days)[-3:][::-1]
     )
-    return [f"warning: heavy volume on price going down: {len(days)} day{'s' if len(days) > 1 else ''} in the last {HEAVY_WINDOW} sessions ({shown} the 50-day average)"]
+    return [f"RISK: heavy volume on price going down: {len(days)} day{'s' if len(days) > 1 else ''} in the last {HEAVY_WINDOW} sessions ({shown} the 50-day average): the base may be breaking, risky to enter"]
 
 
 CORRECTION = 0.08  # working number: only S&P 500 pullbacks of 8% or more count
@@ -547,6 +550,7 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
         c["vol_pts"] = volume_points(complete, (b - 1) if b is not None else n - 1, c.get("dry_x"), "handle")
         c["vol_pts"] += held_steady(complete, spans, idx[c["i"]], idx[b] if b is not None else idx[-1])
         if b is None or b >= n - HEAVY_WEEKS:
+            c["heavy"] = bool(heavy_selling(daily, idx[c["i"]]))
             c["vol_pts"] += heavy_selling(daily, idx[c["i"]])
     for d in dbs:
         dry = [v for v in (d.get("dry1"), d.get("dry2")) if v is not None]
@@ -558,13 +562,71 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
         d["vol_pts"] = volume_points(complete, end_i, min(dry) if dry else None, "base")
         d["vol_pts"] += held_steady(complete, spans, d["a_wk"], d["break_wk"] if d.get("break_wk") is not None else idx[-1])
         if d.get("forming") or (d.get("break_wk") is not None and d["break_wk"] in idx and idx.get_loc(d["break_wk"]) >= n - HEAVY_WEEKS):
+            d["heavy"] = bool(heavy_selling(daily, d["a_wk"]))
             d["vol_pts"] += heavy_selling(daily, d["a_wk"])
     for f in flats:
         end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
         f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
         f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else idx[-1])
         if f["status"] == "forming" or (f.get("brk") is not None and f["brk"] >= n - HEAVY_WEEKS):
+            f["heavy"] = bool(heavy_selling(daily, f["start"]))
             f["vol_pts"] += heavy_selling(daily, f["start"])
+
+
+LOWER_HALF = 0.7  # working number: "most weeks" = at least 70% of the base's weekly closes below its mid-point (cups and flat bases; a double bottom's W shape sits low by nature)
+DB_MIN_WEEKS = 7  # book: the most reliable bases need a minimum of 7 to 8 weeks of consolidation
+
+
+def lower_half_share(complete, start, end):
+    """Share of the weekly closes from `start` to `end` that sit in the lower half of the base's high-low range, or None."""
+    sl = complete.loc[start:end]
+    if len(sl) < 4:
+        return None
+    hi, lo = float(sl.High.max()), float(sl.Low.min())
+    if hi <= lo:
+        return None
+    return float((sl.Close < (hi + lo) / 2).mean())
+
+
+def attach_faulty_flags(complete, cups, dbs, flats):
+    """Book (faulty price patterns and base structures, pages 146 to 148): flags only, never a rejection.
+
+    Heavy volume on a falling price (set earlier), most weeks in the lower half of the base, a double bottom
+    on a base under 7 weeks, and a triple bottom (three lows in the match band). Each adds a short chart flag and a RISK note."""
+    idx = complete.index
+
+    def add(item, share, short_weeks=None, triple=False):
+        flags, notes = [], []
+        if item.get("heavy"):
+            flags.append("HEAVY SELLING")
+        if share is not None and share > LOWER_HALF:
+            flags.append("LOWER HALF")
+            notes.append(
+                f"RISK: {share*100:.0f}% of the base's weekly closes sit in its lower half (the book's Qualcomm example: most weeks in the lower half of the base, do not buy)"
+            )
+        if short_weeks is not None and short_weeks < DB_MIN_WEEKS:
+            flags.append(f"SHORT BASE {short_weeks}wk")
+            notes.append(f"RISK: the base is only {short_weeks} weeks; the book says the most reliable bases need a minimum of 7 to 8 weeks of consolidation")
+        if triple:
+            flags.append("THREE BOTTOMS")
+            notes.append("RISK: three lows within 5% of each other (a triple bottom): the book calls it a looser, weaker pattern than a double bottom")
+        item["risk_flags"] = flags
+        item["vol_pts"] = list(item.get("vol_pts") or []) + notes
+
+    for c in cups:
+        b = c.get("b")
+        end = idx[b - 1] if b is not None and b - 1 > c["i"] else idx[-1]
+        add(c, lower_half_share(complete, idx[c["i"]], end))
+    for d in dbs:
+        bw = d.get("break_wk")
+        end = idx[idx.get_loc(bw) - 1] if bw is not None and bw in idx and idx.get_loc(bw) > 0 else idx[-1]
+        add(d, None, d.get("base_wk"), bool(d.get("third_low")))
+    for f in flats:
+        if f.get("htf") or f.get("asc"):
+            add(f, None)
+            continue
+        end = idx[f["brk"] - 1] if f.get("brk") is not None and f["brk"] - 1 >= 0 else idx[-1]
+        add(f, lower_half_share(complete, f["start"], end))
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):
@@ -710,6 +772,7 @@ def flat_flags(f):
         flags.append(f"tight {f['tight_wk']}wk")
     if f.get("dry_x") is not None and f["dry_x"] <= patterns.READ["dry"]:
         flags.append("dry-up")
+    flags.extend(f.get("risk_flags") or [])
     return flags
 
 
@@ -806,7 +869,7 @@ def forming_rows(reading):
                     f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
                     f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
                     _fmt(c.get("up")),
-                    "; ".join(c["near"]) or "all inside range",
+                    "; ".join(c["near"] + (c.get("risk_flags") or [])) or "all inside range",
                     ten_week_position(last, average, c["pivot"]),
                     strength_at(reading, reading.complete.index[-1]),
                 ]
@@ -822,7 +885,7 @@ def forming_rows(reading):
                     f"double bottom {d['base_wk']} wk / {d['depth']:.1f}%",
                     f"{d['handle_wk']} wk / {d['handle_depth']:.1f}%" if d.get("handle_wk") else "none",
                     "n/a",
-                    "; ".join(d["near"]) or "all inside range",
+                    "; ".join(d["near"] + (d.get("risk_flags") or [])) or "all inside range",
                     ten_week_position(last, average, d["pivot"]),
                     strength_at(reading, reading.complete.index[-1]),
                 ]
@@ -878,6 +941,7 @@ def recent_break_rows(reading, weeks=4):
                     f"{confirm:%Y-%m-%d}" if confirm is not None else "waiting",
                     f"{ext*100:+.1f}%",
                     buy_zone(ext) or "below the pivot",
+                    ", ".join(item.get("risk_flags") or []) or "none",
                 ],
             )
         )
@@ -910,7 +974,7 @@ def build_report(reading):
                 "## Broke out in the last 4 weeks",
                 "",
                 _table(
-                    ["Ticker", "Pattern", "Pivot", "Pivot hit (daily)", "Daily close", "Weekly close", "Last close vs pivot", "Buy zone"],
+                    ["Ticker", "Pattern", "Pivot", "Pivot hit (daily)", "Daily close", "Weekly close", "Last close vs pivot", "Buy zone", "Risk flags"],
                     recent,
                 ),
                 "",

@@ -20,7 +20,7 @@ def daily(n=120, down_x=None, up_x=None, at=-3):
 def test_heavy_down_day_is_flagged():
     d = daily(down_x=2.1)
     out = heavy_selling(d, d.index[60])
-    assert len(out) == 1 and out[0].startswith("warning: heavy volume on price going down: 1 day")
+    assert len(out) == 1 and out[0].startswith("RISK: heavy volume on price going down: 1 day")
     assert "2.1x" in out[0]
 
 

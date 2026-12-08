@@ -337,6 +337,14 @@ def find(w):
             end = k if k is not None else n - 1
             length = end - ap
             lband = _band(length, "len")
+            # book: a third low within the match band makes it a triple bottom, a looser and weaker pattern (flag only)
+            floor = min(L[a], L[b])
+            third_low = any(
+                b + P["win"] < s <= end
+                and abs(L[s] / floor - 1) <= P["match"]
+                and H[b : s + 1].max() >= L[s] * (1 + P["rise"])
+                for s in sw
+            )
             near = []
             if dband < 2:
                 near.append("depth" if dband == 1 else "depth outside the cup range")
@@ -363,6 +371,7 @@ def find(w):
                 a_high=float(a_high),
                 c_vs_a=(mid / a_high - 1) * 100,
                 low2_vs_low1=(L[b] / L[a] - 1) * 100,
+                third_low=bool(third_low),
                 handle_wk=hd["weeks"] if hd else 0,
                 handle_depth=hd["depth"] if hd else None,
                 handle_lows=hd["lows"] if hd else None,
