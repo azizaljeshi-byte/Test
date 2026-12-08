@@ -193,3 +193,17 @@ Each adds a short chart flag, a report "Risk flags" entry and a RISK note. None 
 | THREE BOTTOMS | a third low within 5% of the double bottom's lows, after a rally of 8% or more (triple bottom: weaker than a double bottom) | 5% match, 8% rally |
 
 Not added: head and shoulders and triple bottom as patterns (owner decision).
+
+## Overhead supply (book pages 149 to 150; flag only)
+
+The book: an old peak the stock fell from leaves sellers who want to break even when the price climbs back. Supply more than 2 years old creates less resistance; a stock at new high ground has none. A stock that fights through its supply is safer to buy.
+
+| Part | Rule | Working number (mine) |
+| --- | --- | --- |
+| Look back | the 2 years before the base starts (book: older supply matters less) | 104 weeks |
+| Old peak | the highest high in that window, above the pivot | |
+| Counts as supply | the stock later fell from that peak by | 20% or more |
+| Zone | the peak area (8 weeks up to the peak), bottom no lower than the pivot | |
+| Flagged | the zone bottom is within this distance above the pivot (or the pivot is inside the zone) | 30% |
+
+Chart label and report tables show "OVERHEAD SUPPLY"; the RISK note gives the zone prices and the gap to the pivot. No supply flag at a new high. The reader does not judge how heavy the supply is.

@@ -428,6 +428,7 @@ def read_chart(
     attach_second_stage(complete, cups, dbs, flats)
     attach_volume_points(complete, cups, dbs, flats, spy.Close, daily)
     attach_faulty_flags(complete, cups, dbs, flats)
+    attach_overhead_supply(complete, cups, dbs, flats)
     attach_base_on_base(complete, cups, dbs, flats, spy.Close)
     attach_asc_market(complete, flats, spy.Close)
     for f in flats:
@@ -632,6 +633,52 @@ def attach_faulty_flags(complete, cups, dbs, flats):
             continue
         end = idx[f["brk"] - 1] if f.get("brk") is not None and f["brk"] - 1 >= 0 else idx[-1]
         add(f, lower_half_share(complete, f["start"], end))
+
+
+SUPPLY_YEARS_WEEKS = 104  # book: supply areas more than two years old create less resistance
+SUPPLY_DROP = 0.20  # working number: the old peak counts as supply when the stock later fell 20% or more from it
+SUPPLY_NEAR = 0.30  # working number: only supply whose bottom is within 30% above the pivot is flagged
+
+
+def overhead_supply(complete, pivot, start):
+    """Book (what is overhead supply, page 149 to 150): the old peak zone above the pivot that the stock fell from.
+
+    Looks at the two years before the base starts. Returns (flag, note) or None. Information only, never a rejection."""
+    w = complete.loc[:start].iloc[:-1].iloc[-SUPPLY_YEARS_WEEKS:]
+    if len(w) < 8 or not pivot:
+        return None
+    peak_wk = w.High.idxmax()
+    peak = float(w.High.max())
+    if peak <= pivot:
+        return None
+    after = complete.loc[peak_wk:start]
+    if float(after.Low.min()) > peak * (1 - SUPPLY_DROP):
+        return None
+    near = w.loc[:peak_wk].iloc[-8:]
+    low = max(float(near.Low.min()), pivot)
+    if low > pivot * (1 + SUPPLY_NEAR):
+        return None
+    where = "the pivot is inside the zone" if low <= pivot else f"starts {(low / pivot - 1) * 100:.0f}% above the pivot"
+    return (
+        "OVERHEAD SUPPLY",
+        f"RISK: OVERHEAD SUPPLY ${low:.2f} to ${peak:.2f} (old peak of {_date(peak_wk)}, the stock fell {(1 - float(after.Low.min()) / peak) * 100:.0f}% from it): {where}; sellers wanting to break even are likely there",
+    )
+
+
+def attach_overhead_supply(complete, cups, dbs, flats):
+    """Adds the OVERHEAD SUPPLY chart flag and RISK note to each pattern with supply above its pivot (flag only)."""
+    idx = complete.index
+    for item, start in (
+        [(c, idx[c["i"]]) for c in cups]
+        + [(d, d["a_wk"]) for d in dbs]
+        + [(f, f.get("start") if f.get("start") is not None else (idx[f["hi_i"]] if f.get("hi_i") is not None else None)) for f in flats]
+    ):
+        if start is None:
+            continue
+        got = overhead_supply(complete, item.get("pivot"), start)
+        if got:
+            item["risk_flags"] = list(item.get("risk_flags") or []) + [got[0]]
+            item["vol_pts"] = list(item.get("vol_pts") or []) + [got[1]]
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):

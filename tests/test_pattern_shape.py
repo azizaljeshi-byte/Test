@@ -68,3 +68,28 @@ def test_lower_half_share_flags_a_base_that_sits_low():
     closes = [20, 10, 10, 10, 10, 10, 10, 20]
     w = pd.DataFrame({"Close": closes, "High": closes, "Low": closes}, index=idx)
     assert cr.lower_half_share(w, idx[0], idx[-1]) > cr.LOWER_HALF
+
+
+def _supply_frame(peak_high=100.0):
+    import numpy as np
+    import pandas as pd
+
+    idx = pd.date_range("2025-01-03", periods=60, freq="W-FRI")
+    close = np.concatenate([np.linspace(60, peak_high, 15), np.linspace(peak_high, 60, 15), np.full(30, 62.0)])
+    return pd.DataFrame({"Close": close, "High": close * 1.01, "Low": close * 0.99}, index=idx)
+
+
+def test_overhead_supply_flags_an_old_peak_above_the_pivot():
+    from stockwatch import chart_reader as cr
+
+    w = _supply_frame()
+    got = cr.overhead_supply(w, 70.0, w.index[40])
+    assert got and got[0] == "OVERHEAD SUPPLY" and "RISK" in got[1]
+
+
+def test_overhead_supply_is_silent_at_a_new_high_or_when_far_above():
+    from stockwatch import chart_reader as cr
+
+    w = _supply_frame()
+    assert cr.overhead_supply(w, 120.0, w.index[40]) is None  # pivot above the old peak: no supply
+    assert cr.overhead_supply(w, 40.0, w.index[40]) is None  # zone starts far above the pivot (more than 30%)
