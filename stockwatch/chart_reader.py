@@ -485,7 +485,8 @@ def volume_points(complete, end_i, dry_x, where="base"):
     return pts
 
 
-HEAVY_DOWN = 1.5  # working number: a down day on 1.5x the 50-day average volume or more is flagged (the book only says heavy volume on a falling price is a warning; it gives no number)
+HEAVY_DOWN = 1.2  # working number (owner): a down day on 1.2x the 50-day average volume or more is flagged (the book only says heavy volume on a falling price is a warning; it gives no number)
+HEAVY_RUN = 3  # working number (owner): or HEAVY_RUN red days in a row, each on at least the 50-day average volume
 HEAVY_WINDOW = 40  # working number: look at the last 40 sessions inside or after the pattern
 HEAVY_WEEKS = 8  # working number: only for patterns still forming or broken out in the last 8 weeks
 
@@ -500,7 +501,11 @@ def heavy_selling(daily, start, end=None):
     avg = daily.Volume.astype(float).rolling(50).mean().shift(1)
     x = daily.Volume / avg
     down = close < close.shift(1)
-    mask = down & (x >= HEAVY_DOWN) & (daily.index >= pd.Timestamp(start))
+    run = down & (x >= 1.0)
+    for k in range(1, HEAVY_RUN):
+        run &= (down & (x >= 1.0)).shift(k, fill_value=False)
+    run = run | run.shift(-1, fill_value=False) | run.shift(-2, fill_value=False)  # mark every day of the run
+    mask = down & ((x >= HEAVY_DOWN) | run) & (daily.index >= pd.Timestamp(start))
     if end is not None:
         mask &= daily.index <= pd.Timestamp(end)
     mask &= daily.index >= daily.index[-HEAVY_WINDOW]

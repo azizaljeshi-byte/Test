@@ -56,7 +56,7 @@ One pattern at a time: finish and close a pattern before starting the next. Each
 | Handle lows | Flat or rising (no weekly low more than 1% under the first handle week's low) = wedging, the book calls it high risk. Drifting down is what the book wants. Under 3 handle weeks: too short to judge |
 | Tight area | Longest run of weeks closing within 1.5% of the previous close; 3 weeks or more = yes |
 | Handle dry-up | Lowest of the last 3 handle weeks at or under 0.75x the prior 10-week average = yes |
-| Volume at the turn | Biggest week in the 4 weeks off the cup low at 1.5x or more = yes |
+| Volume at the turn | Biggest week in the 4 weeks off the cup low at 1.2x or more = yes |
 | Up and down volume | Count of up-close and down-close weeks on above-average volume over the base |
 | Buy zone | Buy close up to 5% over the pivot = in the buy zone; 5% to 10% = extended; over 10% = too late |
 | Market note | Handle fell more than 12% while an S&P 500 pullback was marked: say the drop may come from the market |
@@ -79,7 +79,7 @@ How the reader follows it (everything below is a note or flag unless stated):
 - Undercut note: how far the second low is below (undercut, as the book expects) or above (no undercut, almost double bottom) the first. Note only.
 - Middle peak vs left peak: how far below (the book: a little below) or above. Note only.
 - Length and depth are measured against the cup's bands (length from the left peak to the pivot or last week): near-edge or outside the cup range is flagged, never a reason to drop the W.
-- Same volume notes as the cup, at both lows and at the turn off the second low: dry-up (lowest of the 3 weeks around a low at 0.75x or less of the prior 10-week average), turn volume (1.5x or more in the 4 weeks after), tight closes (3 weeks or more), up and down volume weeks, buy zone.
+- Same volume notes as the cup, at both lows and at the turn off the second low: dry-up (lowest of the 3 weeks around a low at 0.75x or less of the prior 10-week average), turn volume (1.2x or more in the 4 weeks after), tight closes (3 weeks or more), up and down volume weeks, buy zone.
 
 ## Flat base
 Constant `FLAT`: 3 to 40 weeks, high-to-low depth within 15%, after a prior advance of 20% or more (26-week lookback), break within 8 weeks, volume 1.2x as the supporting sign.
@@ -177,7 +177,7 @@ The book: volume during a base is fine unless it is heavy volume on a falling pr
 
 | Working number (mine, not the book's) | Value |
 | --- | --- |
-| Heavy | a down day (close under the previous close) on 1.5x the 50-day average volume or more |
+| Heavy | a down day (close under the previous close) on 1.2x the 50-day average volume or more |, or 3 red days in a row each on at least the 50-day average volume (owner, working numbers)
 | Window | the last 40 sessions, from the pattern start |
 | Applies to | patterns still forming or broken out within the last 8 weeks |
 
@@ -187,7 +187,7 @@ Each adds a short chart flag, a report "Risk flags" entry and a RISK note. None 
 
 | Flag | Rule | Working number (mine) |
 | --- | --- | --- |
-| HEAVY SELLING | heavy volume on down days inside the base (section above) | 1.5x the 50-day average |
+| HEAVY SELLING | heavy volume on down days inside the base (section above) | 1.2x the 50-day average |
 | LOWER HALF | cups and flat bases only: most weekly closes sit below the mid-point of the base | 70% or more of weeks |
 | SHORT BASE n wk | double bottom base under the book's 7 to 8 week minimum | under 7 weeks |
 | THREE BOTTOMS | a third low within 5% of the double bottom's lows, after a rally of 8% or more (triple bottom: weaker than a double bottom) | 5% match, 8% rally |
