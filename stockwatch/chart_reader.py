@@ -1006,7 +1006,7 @@ def recent_break_rows(reading, weeks=4):
                     f"{info['close_day']:%Y-%m-%d}" if info.get("close_day") is not None else "not yet",
                     f"{confirm:%Y-%m-%d}" if confirm is not None else "waiting",
                     f"{ext*100:+.1f}%",
-                    buy_zone(ext) or "below the pivot",
+                    ("back under the pivot" if ext < 0 else buy_zone(ext) or "below the pivot"),
                     ", ".join(item.get("risk_flags") or []) or "none",
                 ],
             )

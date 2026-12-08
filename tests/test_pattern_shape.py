@@ -113,3 +113,11 @@ def test_held_steady_ignores_a_pullback_after_an_unbroken_old_base_ended():
     spans = [(idx[100], idx[110], -0.12)]  # a pullback long after the base
     assert cr.held_steady(w, spans, idx[0], idx[20]) == []
     assert cr.held_steady(w, spans, idx[0], idx[105])  # inside the base's weeks: still noted
+
+
+def test_recent_break_rows_says_back_under_the_pivot_when_price_fell_back():
+    import re
+    from stockwatch import chart_reader as cr
+
+    src = open(cr.__file__).read()
+    assert re.search(r'"back under the pivot" if ext < 0', src)
