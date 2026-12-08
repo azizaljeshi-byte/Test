@@ -102,3 +102,14 @@ def test_overhead_supply_becomes_cleared_after_two_closes_above_the_peak():
     w.iloc[-2:, w.columns.get_loc("Close")] = 120.0
     got = cr.overhead_supply(w, 70.0, w.index[40])
     assert got[0] == "SUPPLY CLEARED" and got[1].startswith("PLUS") and got[2]["cleared"]
+
+
+def test_held_steady_ignores_a_pullback_after_an_unbroken_old_base_ended():
+    import pandas as pd
+    from stockwatch import chart_reader as cr
+
+    idx = pd.date_range("2024-01-05", periods=120, freq="W-FRI")
+    w = pd.DataFrame({"Close": 100.0, "High": 101.0, "Low": 99.0}, index=idx)
+    spans = [(idx[100], idx[110], -0.12)]  # a pullback long after the base
+    assert cr.held_steady(w, spans, idx[0], idx[20]) == []
+    assert cr.held_steady(w, spans, idx[0], idx[105])  # inside the base's weeks: still noted

@@ -554,7 +554,7 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
     for c in cups:
         b = c.get("b")
         c["vol_pts"] = volume_points(complete, (b - 1) if b is not None else n - 1, c.get("dry_x"), "handle")
-        c["vol_pts"] += held_steady(complete, spans, idx[c["i"]], idx[b] if b is not None else idx[-1])
+        c["vol_pts"] += held_steady(complete, spans, idx[c["i"]], idx[b] if b is not None else idx[min(n - 1, c["k"] + c["handle_wk"])])
         if b is None or b >= n - HEAVY_WEEKS:
             c["heavy"] = bool(heavy_selling(daily, idx[c["i"]]))
             c["vol_pts"] += heavy_selling(daily, idx[c["i"]])
@@ -566,14 +566,15 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
         elif d.get("break_wk") is not None and d["break_wk"] in complete.index:
             end_i = complete.index.get_loc(d["break_wk"]) - 1
         d["vol_pts"] = volume_points(complete, end_i, min(dry) if dry else None, "base")
-        d["vol_pts"] += held_steady(complete, spans, d["a_wk"], d["break_wk"] if d.get("break_wk") is not None else idx[-1])
+        d_end = d["break_wk"] if d.get("break_wk") is not None else (idx[-1] if d.get("forming") else idx[min(n - 1, idx.get_loc(d["a_wk"]) + int(d["weeks_base"]))])  # an unbroken old base ends with its own weeks, not today
+        d["vol_pts"] += held_steady(complete, spans, d["a_wk"], d_end)
         if d.get("forming") or (d.get("break_wk") is not None and d["break_wk"] in idx and idx.get_loc(d["break_wk"]) >= n - HEAVY_WEEKS):
             d["heavy"] = bool(heavy_selling(daily, d["a_wk"]))
             d["vol_pts"] += heavy_selling(daily, d["a_wk"])
     for f in flats:
         end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
         f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
-        f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else idx[-1])
+        f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else f["end"])
         if f["status"] == "forming" or (f.get("brk") is not None and f["brk"] >= n - HEAVY_WEEKS):
             f["heavy"] = bool(heavy_selling(daily, f["start"]))
             f["vol_pts"] += heavy_selling(daily, f["start"])
