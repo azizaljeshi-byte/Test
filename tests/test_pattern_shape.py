@@ -121,3 +121,25 @@ def test_recent_break_rows_says_back_under_the_pivot_when_price_fell_back():
 
     src = open(cr.__file__).read()
     assert re.search(r'"back under the pivot" if ext < 0', src)
+
+
+def test_overhead_supply_picks_the_nearest_zone_above_the_pivot():
+    import numpy as np
+    import pandas as pd
+    from stockwatch import chart_reader as cr
+
+    idx = pd.date_range("2025-01-03", periods=70, freq="W-FRI")
+    close = np.concatenate([np.linspace(50, 120, 12), np.linspace(120, 60, 12), np.linspace(60, 90, 10), np.linspace(90, 55, 10), np.full(26, 56.0)])
+    w = pd.DataFrame({"Close": close, "High": close * 1.01, "Low": close * 0.99}, index=idx)
+    got = cr.overhead_supply(w, 58.0, idx[50])
+    assert got and got[2]["high"] < 95  # the 90 peak is nearer than the 120 peak
+
+
+def test_overhead_supply_only_marks_live_patterns_and_draws_one_band():
+    from stockwatch import chart_reader as cr
+
+    w = _supply_frame()
+    old = {"i": 40, "b": 45, "pivot": 70.0, "k": 41, "handle_wk": 2}
+    live = {"i": 50, "b": None, "pivot": 70.0, "k": 51, "handle_wk": 2}
+    cr.attach_overhead_supply(w, [old, live], [], [])
+    assert "supply" not in old and live["supply"]["draw"]

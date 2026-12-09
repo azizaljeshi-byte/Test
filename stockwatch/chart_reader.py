@@ -645,21 +645,28 @@ SUPPLY_NEAR = 0.30  # working number: only supply whose bottom is within 30% abo
 def overhead_supply(complete, pivot, start):
     """Book (what is overhead supply, page 149 to 150): the old peak zone above the pivot that the stock fell from.
 
-    Looks at the two years before the base starts. Returns (flag, note, zone) or None. Information only, never a rejection."""
+    Looks at the two years before the base starts and returns only the NEAREST zone above the pivot (owner: one zone
+    next to the pattern, not every old peak). Returns (flag, note, zone) or None. Information only, never a rejection."""
     w = complete.loc[:start].iloc[:-1].iloc[-SUPPLY_YEARS_WEEKS:]
     if len(w) < 8 or not pivot:
         return None
-    peak_wk = w.High.idxmax()
-    peak = float(w.High.max())
-    if peak <= pivot:
+    local = w.High.where(w.High == w.High.rolling(9, center=True, min_periods=1).max())
+    best = None
+    for peak_wk, peak in local.dropna().items():
+        peak = float(peak)
+        if peak <= pivot:
+            continue
+        after = complete.loc[peak_wk:start]
+        if float(after.Low.min()) > peak * (1 - SUPPLY_DROP):
+            continue
+        low = max(float(w.loc[:peak_wk].iloc[-8:].Low.min()), pivot)
+        if low > pivot * (1 + SUPPLY_NEAR):
+            continue
+        if best is None or low < best[0] or (low == best[0] and peak_wk > best[2]):
+            best = (low, peak, peak_wk, float(after.Low.min()))
+    if best is None:
         return None
-    after = complete.loc[peak_wk:start]
-    if float(after.Low.min()) > peak * (1 - SUPPLY_DROP):
-        return None
-    near = w.loc[:peak_wk].iloc[-8:]
-    low = max(float(near.Low.min()), pivot)
-    if low > pivot * (1 + SUPPLY_NEAR):
-        return None
+    low, peak, peak_wk, fell_to = best
     since = complete.loc[start:].Close
     above = (since > peak).astype(int)
     cleared = bool((above.rolling(SUPPLY_CLOSES).sum() >= SUPPLY_CLOSES).any())
@@ -673,26 +680,43 @@ def overhead_supply(complete, pivot, start):
     where = "the pivot is inside the zone" if low <= pivot else f"starts {(low / pivot - 1) * 100:.0f}% above the pivot"
     return (
         "OVERHEAD SUPPLY",
-        f"RISK: OVERHEAD SUPPLY ${low:.2f} to ${peak:.2f} (old peak of {_date(peak_wk)}, the stock fell {(1 - float(after.Low.min()) / peak) * 100:.0f}% from it): {where}; sellers wanting to break even are likely there",
+        f"RISK: OVERHEAD SUPPLY ${low:.2f} to ${peak:.2f} (nearest old peak of {_date(peak_wk)}, the stock fell {(1 - fell_to / peak) * 100:.0f}% from it): {where}; sellers wanting to break even are likely there",
         zone,
     )
 
 
 def attach_overhead_supply(complete, cups, dbs, flats):
-    """Adds the OVERHEAD SUPPLY chart flag and RISK note to each pattern with supply above its pivot (flag only)."""
+    """Adds the OVERHEAD SUPPLY flag and RISK note only to LIVE patterns (forming, or broke out in the last HEAVY_WEEKS weeks).
+
+    Owner: the chart shows the nearest supply zone next to the newest live pattern only; old patterns stay quiet."""
     idx = complete.index
-    for item, start in (
-        [(c, idx[c["i"]]) for c in cups]
-        + [(d, d["a_wk"]) for d in dbs]
-        + [(f, f.get("start") if f.get("start") is not None else (idx[f["hi_i"]] if f.get("hi_i") is not None else None)) for f in flats]
-    ):
-        if start is None:
-            continue
+    n = len(idx)
+    live = []
+    for c in cups:
+        b = c.get("b")
+        if b is None or b >= n - HEAVY_WEEKS:
+            live.append((c, idx[c["i"]]))
+    for d in dbs:
+        bw = d.get("break_wk")
+        if d.get("forming") or (bw is not None and bw in idx and idx.get_loc(bw) >= n - HEAVY_WEEKS):
+            live.append((d, d["a_wk"]))
+    for f in flats:
+        if f["status"] == "forming" or (f.get("brk") is not None and f["brk"] >= n - HEAVY_WEEKS):
+            start = f.get("start") if f.get("start") is not None else (idx[f["hi_i"]] if f.get("hi_i") is not None else None)
+            if start is not None:
+                live.append((f, start))
+    newest = None
+    for item, start in live:
         got = overhead_supply(complete, item.get("pivot"), start)
         if got:
             item["risk_flags"] = list(item.get("risk_flags") or []) + [got[0]]
             item["vol_pts"] = list(item.get("vol_pts") or []) + [got[1]]
             item["supply"] = got[2]
+            if newest is None or start > newest[1]:
+                newest = (item, start)
+    if newest:
+        newest[0]["supply"]["draw"] = True  # one band on the chart: the newest live pattern's nearest zone
+        newest[0]["supply"]["from"] = newest[1]  # drawn from the pattern, not from the old peak
 
 
 def attach_second_stage(complete, cups, dbs, flats, weeks=26):
@@ -1617,17 +1641,17 @@ def render_chart(reading, output):
     drawn = set()
     for item in list(r.cups) + list(r.dbs) + list(r.flats):
         z = item.get("supply")
-        if not z or (round(z["low"], 1), round(z["high"], 1)) in drawn:
+        if not z or not z.get("draw") or (round(z["low"], 1), round(z["high"], 1)) in drawn:
             continue
         drawn.add((round(z["low"], 1), round(z["high"], 1)))
-        left = max(z["peak_wk"], x.index[0])
+        left = max(z.get("from", z["peak_wk"]) - pd.Timedelta(weeks=2), x.index[0])
         col = GREEN if z["cleared"] else RED
         price.add_patch(
             Rectangle((md.date2num(left), z["low"]), max(4, (x.index[-1] - left).days), z["high"] - z["low"], color=col, alpha=0.07, zorder=0)
         )
         price.text(
-            md.date2num(left) + 3, z["low"], ("SUPPLY CLEARED" if z["cleared"] else "OVERHEAD SUPPLY") + f" \\${z['low']:.0f} to \\${z['high']:.0f}",
-            ha="left", va="top", fontsize=7, color=col, fontweight="bold",
+            md.date2num(left) - 2, z["high"], ("SUPPLY CLEARED" if z["cleared"] else "OVERHEAD SUPPLY") + f" \\${z['low']:.0f} to \\${z['high']:.0f}",
+            ha="right", va="top", fontsize=7, color=col, fontweight="bold",
             bbox=dict(facecolor="white", edgecolor="none", alpha=0.7, pad=1),
         )
     price.set_ylabel("Price ($)")

@@ -210,4 +210,4 @@ Chart label and report tables show "OVERHEAD SUPPLY"; the RISK note gives the zo
 
 ### Supply cleared and the zone band
 
-If 2 weekly closes in a row (working number) sit above the old peak since the base started, the flag becomes "SUPPLY CLEARED" (a PLUS note, green band) instead of "OVERHEAD SUPPLY" (RISK, red band). The book: a stock that fights through its overhead supply may be safer to buy. The band is drawn from the old peak week to the last candle, labelled at its left end. Flag only.
+If 2 weekly closes in a row (working number) sit above the old peak since the base started, the flag becomes "SUPPLY CLEARED" (a PLUS note, green band) instead of "OVERHEAD SUPPLY" (RISK, red band). The book: a stock that fights through its overhead supply may be safer to buy. Only the NEAREST zone (lowest zone low) is used, and only for patterns still forming or broken out in the last 8 weeks; older patterns carry no supply flag. One band is drawn, for the newest live pattern, from 2 weeks before the pattern to the last candle, labelled at its left end. Fewer bands, less clutter (owner request). Flag only.
