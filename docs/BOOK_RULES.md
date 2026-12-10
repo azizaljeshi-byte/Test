@@ -256,3 +256,18 @@ Source: the book's Deere & Co 1935 weekly chart. These are for the weekly review
 | Poor earnings report | sell review |
 
 Plan: a new tab on the Drive sheet for the held stocks, one line each with the numbers behind the answer. A daily version comes later, after the weekly one is proven. Building it is a task for Codex.
+
+## Cup without a handle (10 Dec 2026, owner)
+The book covers cups WITH a handle only. Owner's rule for a cup that climbs straight back with no handle (Schenley 1943):
+- **Pivot = the high of the cup's left rim** (the cup's start). Buy order is the same: pivot hit, daily close above or around it, then weekly close.
+- Same cup bands as the cup with handle (length, depth, right side regained, prior rise 30%+). Labelled "cup (no handle)".
+- Right side must sit at its high (forming) or break out the week after; a pullback after the right-side high is a handle, so it is read as a cup with handle instead.
+- A left rim that already has a cup with handle is never also shown as a no-handle cup.
+- Flag-only: no scoring change.
+
+## Rising volume in the advance before a base (10 Dec 2026, owner; working numbers)
+Plus note on cups, double bottoms and flat bases: volume in the later half of the advance is at least 1.2x the earlier half AND up weeks average at least 1.2x down weeks. Advance = from the lowest close in the 52 weeks before the base to the base start. Note only.
+
+## Added to the weekly review list (NOT BUILT)
+- 5 weeks up in a row, all closing at the high of the week: strength note.
+- Climax top sell: deferred by the owner, review only, never on the chart.

@@ -251,3 +251,53 @@ def test_long_flat_base_gets_a_strength_note_not_a_warning():
     attach_volume_points(complete, [], [], [long_base, short_base], None, None)
     assert any("long base, 25 weeks" in n for n in long_base["vol_pts"])
     assert not any("long base" in n for n in short_base["vol_pts"])
+
+
+def _nohandle_frame(tail):
+    import numpy as np
+    from stockwatch import chart_reader_patterns as P
+
+    n0 = 60
+    close = list(np.linspace(20, 50, n0))  # prior rise well over 30%
+    close += list(np.linspace(50, 40, 5)) + list(np.linspace(40, 49.5, 6)) + tail
+    idx = pd.date_range("2025-01-03", periods=len(close), freq="W-FRI")
+    c = pd.Series(close, index=idx)
+    w = pd.DataFrame({"Open": c, "High": c * 1.005, "Low": c * 0.995, "Close": c, "Volume": 1e6}, index=idx)
+    w.iloc[n0 - 1, w.columns.get_loc("High")] = 50.5
+    w.iloc[n0 - 1, w.columns.get_loc("Close")] = 50.0
+    return P, w
+
+
+def test_cup_without_handle_pivot_is_the_left_rim_high():
+    P, w = _nohandle_frame([])
+    found = P.cups_nohandle(w, [])
+    assert found, "a cup that climbs straight back to the left rim should be read"
+    c = found[0]
+    assert c["nohandle"] and c["handle_wk"] == 0 and c["handle_lows"] is None
+    assert abs(c["pivot"] - w.High.iloc[c["i"]]) < 1e-9
+    assert not c["triggered"]
+
+
+def test_cup_without_handle_skips_a_left_rim_that_already_has_a_handle():
+    P, w = _nohandle_frame([])
+    first = P.cups_nohandle(w, [])
+    assert P.cups_nohandle(w, [dict(i=c["i"]) for c in first]) == []
+
+
+def test_cup_without_handle_triggers_on_the_first_close_above_the_left_rim():
+    P, w = _nohandle_frame([51.5, 52.0, 52.5])
+    found = P.cups_nohandle(w, [])
+    assert found and found[0]["triggered"] and found[0]["b"] is not None
+
+
+def test_rising_volume_in_the_advance_gives_a_plus_note_and_flat_volume_none():
+    import numpy as np
+    from stockwatch.chart_reader import rising_volume_note
+
+    idx = pd.date_range("2025-01-03", periods=30, freq="W-FRI")
+    close = pd.Series(np.linspace(10, 20, 30) + np.where(np.arange(30) % 3 == 0, -0.8, 0), index=idx)
+    rising = pd.DataFrame({"Close": close, "Volume": np.linspace(1e6, 3e6, 30) * np.where(close.diff() > 0, 1.3, 1.0)}, index=idx)
+    flat = rising.assign(Volume=1e6)
+    assert rising_volume_note(rising, 29) and "volume rose" in rising_volume_note(rising, 29)[0]
+    assert rising_volume_note(flat, 29) == []
+    assert rising_volume_note(flat, None) == []

@@ -158,7 +158,7 @@ def market_notes(reading):
     w, out = reading.complete, {}
     spans = episodes(reading.spy.Close)
     for ci, c in enumerate(reading.cups):
-        if c["handle_depth"] <= 12:  # inside the book's handle drop
+        if not c.get("handle_wk") or c["handle_depth"] <= 12:  # no handle, or inside the book's handle drop
             continue
         start = w.index[c["k"] + 1]
         stop = w.index[min(c["k"] + c["handle_wk"], len(w) - 1)]
@@ -170,6 +170,12 @@ def market_notes(reading):
                 f"({_date(a)} to {_date(b)}): the drop may come from the market, not the stock"
             )
     return out
+
+
+def cup_full(c):
+    """Lower-case pattern name: 'cup with handle', or 'cup (no handle)' (and the saucer forms)."""
+    word = cup_word(c).lower()
+    return f"{word} (no handle)" if c.get("nohandle") else f"{word} with handle"
 
 
 def cup_word(c):
@@ -371,10 +377,14 @@ def cup_flags(c, market=False):
 
 def cup_notes(c, market=None):
     """Plain-English cup notes: information for the reader, never a rejection."""
-    lows = {
-        "wedging": "handle lows are flat or rising: wedging handle, the book calls this high risk",
-        "drifting down": "handle lows drift down, which the book wants",
-    }.get(c.get("handle_lows"), "handle under three weeks: too short to judge the lows")
+    lows = (
+        "no handle: the pivot is the high of the cup's left rim (the book describes cups with a handle only; owner's rule, 10 Dec 2026)"
+        if c.get("nohandle")
+        else {
+            "wedging": "handle lows are flat or rising: wedging handle, the book calls this high risk",
+            "drifting down": "handle lows drift down, which the book wants",
+        }.get(c.get("handle_lows"), "handle under three weeks: too short to judge the lows")
+    )
     tight = c.get("tight_wk") or 0
     notes = list(c.get("daily_lines") or []) + [
         lows,
@@ -634,6 +644,27 @@ def held_steady(complete, spans, lo, hi):
     return []
 
 
+RISE_VOL_X = 1.2  # working number: volume in the later half of the advance at least 1.2x the earlier half, and up weeks at least 1.2x down weeks
+
+
+def rising_volume_note(complete, start_pos):
+    """Owner's strength note (Schenley 1943): volume grows through the advance that leads into the base. Plus note only, never a rejection."""
+    if start_pos is None or start_pos < 12:
+        return []
+    lo = max(0, start_pos - 52)
+    a = lo + int(complete.Close.iloc[lo : start_pos + 1].values.argmin())
+    seg = complete.iloc[a : start_pos + 1]
+    if len(seg) < 8:
+        return []
+    half = len(seg) // 2
+    v1, v2 = seg.Volume.iloc[:half].mean(), seg.Volume.iloc[half:].mean()
+    chg = seg.Close.diff()
+    up, dn = seg.Volume[chg > 0].mean(), seg.Volume[chg < 0].mean()
+    if not (v1 > 0 and dn > 0 and v2 / v1 >= RISE_VOL_X and up / dn >= RISE_VOL_X):
+        return []
+    return [f"strength: volume rose through the advance into the base ({v2 / v1:.1f}x the earlier half; up weeks {up / dn:.1f}x down weeks)"]
+
+
 def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None):
     """Add the strength points (two volume points and held-steady-in-a-pullback) to every cup, double bottom and flat base."""
     n = len(complete)
@@ -642,6 +673,7 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
     for c in cups:
         b = c.get("b")
         c["vol_pts"] = volume_points(complete, (b - 1) if b is not None else n - 1, c.get("dry_x"), "handle")
+        c["vol_pts"] += rising_volume_note(complete, c["i"])
         c["vol_pts"] += held_steady(complete, spans, idx[c["i"]], idx[b] if b is not None else idx[min(n - 1, c["k"] + c["handle_wk"])])
         if b is None or b >= n - HEAVY_WEEKS:
             c["heavy"] = bool(heavy_selling(daily, idx[c["i"]]))
@@ -654,6 +686,7 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
         elif d.get("break_wk") is not None and d["break_wk"] in complete.index:
             end_i = complete.index.get_loc(d["break_wk"]) - 1
         d["vol_pts"] = volume_points(complete, end_i, min(dry) if dry else None, "base")
+        d["vol_pts"] += rising_volume_note(complete, idx.get_loc(d["a_wk"]) if d["a_wk"] in idx else None)
         d_end = d["break_wk"] if d.get("break_wk") is not None else (idx[-1] if d.get("forming") else idx[min(n - 1, idx.get_loc(d["a_wk"]) + int(d["weeks_base"]))])  # an unbroken old base ends with its own weeks, not today
         d["vol_pts"] += held_steady(complete, spans, d["a_wk"], d_end)
         if d.get("forming") or (d.get("break_wk") is not None and d["break_wk"] in idx and idx.get_loc(d["break_wk"]) >= n - HEAVY_WEEKS):
@@ -662,6 +695,7 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
     for f in flats:
         end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
         f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
+        f["vol_pts"] += rising_volume_note(complete, idx.get_loc(f["start"]) if f.get("start") in idx else None)
         f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else f["end"])
         if f.get("len", 0) > patterns.FLAT["book_len"][1]:
             f["vol_pts"].append(
@@ -899,7 +933,7 @@ def attach_base_on_base(complete, cups, dbs, flats, spy_close=None):
     bases = []
     for ci, c in enumerate(cups):
         if c.get("b") is not None:
-            bases.append(dict(name=f"{cup_word(c).lower()} with handle #{ci+1}", pivot=c["pivot"], brk=complete.index[c["b"]]))
+            bases.append(dict(name=f"{cup_full(c)} #{ci+1}", pivot=c["pivot"], brk=complete.index[c["b"]]))
     for di, d in enumerate(dbs):
         if d.get("break_wk") is not None:
             bases.append(dict(name=f"double bottom #{di+1}", pivot=d["pivot"], brk=d["break_wk"]))
@@ -1108,7 +1142,7 @@ def forming_rows(reading):
                     f"${last:.2f}",
                     f"{(c['pivot']/last-1)*100:.1f}%",
                     f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
-                    f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
+                    f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%" if c.get("handle_wk") else "no handle",
                     _fmt(c.get("up")),
                     "; ".join(c["near"] + (c.get("risk_flags") or [])) or "all inside range",
                     ten_week_position(last, average, c["pivot"]),
@@ -1157,7 +1191,7 @@ def recent_break_rows(reading, weeks=4):
     items = []
     for c in reading.cups:
         b = c.get("b")
-        items.append((f"{cup_word(c).lower()} with handle", c, c["pivot"], w.index[b] if b is not None else None))
+        items.append((cup_full(c), c, c["pivot"], w.index[b] if b is not None else None))
     for d in reading.dbs:
         items.append(("double bottom", d, d["pivot"], d.get("break_wk")))
     for f in reading.flats:
@@ -1272,7 +1306,7 @@ def build_report(reading):
                 _date(w.index[c["j"]]),
                 _date(w.index[c["k"]]),
                 f"{c['cup_wk']} wk / {c['cup_depth']:.1f}%",
-                f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%",
+                f"{c['handle_wk']} wk / {c['handle_depth']:.1f}%" if c.get("handle_wk") else "no handle",
                 _date(w.index[c["b"]]) if c.get("b") is not None else "forming",
                 daily_cell(c),
                 cup_status(c),
@@ -1602,17 +1636,18 @@ def render_chart(reading, output):
         price.hlines(
             c["pivot"], dates[2], end, color=PURPLE, linestyle="--", linewidth=1
         )
-        low = w.Low.iloc[c["k"] + 1 : c["k"] + c["handle_wk"] + 1].min()
-        price.add_patch(
-            Rectangle(
-                (md.date2num(dates[2]), low),
-                max(4, (end - dates[2]).days),
-                c["pivot"] - low,
-                color=PURPLE,
-                alpha=0.09,
+        if c.get("handle_wk"):
+            low = w.Low.iloc[c["k"] + 1 : c["k"] + c["handle_wk"] + 1].min()
+            price.add_patch(
+                Rectangle(
+                    (md.date2num(dates[2]), low),
+                    max(4, (end - dates[2]).days),
+                    c["pivot"] - low,
+                    color=PURPLE,
+                    alpha=0.09,
+                )
             )
-        )
-        label = f"{cup_word(c).upper()} #{ci+1}{'*' if c['near'] else ''}: {cup_status(c)}\n{c['cup_wk']} wk, {c['cup_depth']:.1f}% deep; handle {c['handle_wk']} wk"
+        label = f"{cup_word(c).upper()}{' (NO HANDLE)' if c.get('nohandle') else ''} #{ci+1}{'*' if c['near'] else ''}: {cup_status(c)}\n{c['cup_wk']} wk, {c['cup_depth']:.1f}% deep; {'pivot = left rim' if c.get('nohandle') else 'handle ' + str(c['handle_wk']) + ' wk'}"
         flags = cup_flags(c, ci in market_by_cup)
         if flags:
             label += "\n" + " | ".join(flags)

@@ -213,6 +213,99 @@ def cups_all(w):
     return sorted(byk.values(), key=lambda c: c["k"])
 
 
+def cups_nohandle(w, with_handle):
+    """Cup without a handle (owner, 10 Dec 2026: the book describes cups with a handle only, so this is the same cup
+    read with no handle; the pivot is the high of the cup's LEFT RIM). Never shown for a left rim that already has a
+    cup with handle. The right side is at its high with no pullback (still forming, or it broke out the next week).
+    Same bands as the cup (length, depth, right side regained, prior rise); soft edges, never a hard cut."""
+    H, L, C, V = w.High.values, w.Low.values, w.Close.values, w.Volume.values
+    n = len(w)
+    VA = w.Volume.rolling(10).mean().shift(1).values
+
+    def vx(q):
+        return V[q] / VA[q] if VA[q] == VA[q] and VA[q] > 0 else None
+
+    taken = {c["i"] for c in with_handle}
+    out = []
+    for i in range(26, n - 6):
+        if i in taken or H[i] != H[max(0, i - 4) : i + 1].max():
+            continue
+        pivot = H[i]
+        p = next((q for q in range(i + 1, n) if H[q] > pivot), None)
+        bk = None
+        if p is not None:
+            bk = next((q for q in range(p, min(p + 8, n)) if C[q] > pivot), None)
+            if bk is None and p + 8 <= n:
+                continue
+        e = bk if bk is not None else n - 1
+        if e - i < 5 or (p is not None and p < i + 4):
+            continue
+        r_end = bk - 1 if bk is not None else n - 1
+        if r_end - i < 5:
+            continue
+        j = i + int(np.argmin(L[i : r_end + 1]))
+        k = j + 1 + int(np.argmax(H[j + 1 : r_end + 1])) if j + 1 <= r_end else None
+        if k is None or not (j - i >= 3 and r_end - j >= 2):
+            continue
+        if k != r_end:  # a pullback after the right side's high would be a handle
+            continue
+        if H[i : r_end + 1].max() > pivot * 1.03:
+            continue
+        low = L[j]
+        d = (pivot - low) / pivot
+        rec = (H[k] - low) / (pivot - low) if pivot > low else 0
+        up = H[i] / L[max(0, i - BOOK["up_back"]) : i + 1].min() - 1
+        st = dict(
+            len=_band(k - i, "len"),
+            depth=_band(d, "depth"),
+            recover=_band(rec, "recover"),
+            uptrend=_band(up, "uptrend"),
+        )
+        if min(st.values()) == 0:
+            continue
+        lab = dict(len="cup length", depth="cup depth", recover="right side only partly back up", uptrend="prior rise")
+        near = [lab[kk] for kk, vv in st.items() if vv == 1]
+        end = e + 1
+        weeks = range(i + 1, end)
+        turn_x = [x for x in (vx(q) for q in range(j, min(j + 5, k + 1))) if x is not None]
+        out.append(
+            dict(
+                i=i,
+                j=j,
+                k=k,
+                pivot=pivot,
+                cup_wk=k - i,
+                cup_depth=d * 100,
+                handle_wk=0,
+                handle_depth=0.0,
+                handle_lows=None,
+                nohandle=True,
+                tight_wk=tight_run(list(C[i:end])),
+                dry_x=None,
+                turn_x=max(turn_x) if turn_x else None,
+                up_vol_wks=sum(1 for q in weeks if C[q] > C[q - 1] and (vx(q) or 0) > 1),
+                down_vol_wks=sum(1 for q in weeks if C[q] < C[q - 1] and (vx(q) or 0) > 1),
+                buy_ext=(C[bk] / pivot - 1) if bk is not None else None,
+                dry=False,
+                vol_x=1.0,
+                triggered=bk is not None,
+                b=bk,
+                buy_volx=(V[bk] / V[max(0, bk - 10) : bk].mean() if bk is not None else None),
+                rec=rec * 100,
+                up=up * 100,
+                near=near,
+                score=sum(st.values()),
+            )
+        )
+    # one per left rim; a later left rim inside the same cup is the same cup
+    keep = []
+    for c in sorted(out, key=lambda c: (c["i"], -c["score"])):
+        if any(abs(c["i"] - o["i"]) <= 4 for o in keep):
+            continue
+        keep.append(c)
+    return keep
+
+
 def episodes(c, lo=0.05):
     """market drops measured on weekly closes: peak -> trough, until a new high"""
     out = []
@@ -821,9 +914,11 @@ def resolve(w, start=None):
         return [], [], [], set(), {}
     start = pd.Timestamp(start) if start is not None else w.index[0]
     dbs = [row for row in find(w) if (row["break_wk"] or w.index[-1]) >= start]
+    handled = cups_all(w)
     cups = [
-        row for row in cups_all(w) if w.index[row["i"]] >= start - pd.Timedelta(days=1)
+        row for row in handled + cups_nohandle(w, handled) if w.index[row["i"]] >= start - pd.Timedelta(days=1)
     ]
+    cups.sort(key=lambda row: row["k"])
     flats = distinct(flat_bases(w))
     for row in flats:
         row["status"] = status(w, row)
@@ -854,7 +949,8 @@ def resolve(w, start=None):
             dict(
                 key=("cup", number),
                 kind="cup with handle",
-                name=cup_name(row["k"] - row["i"]),
+                name=cup_name(row["k"] - row["i"]).replace("with handle", "(no handle)") if row.get("nohandle") else cup_name(row["k"] - row["i"]),
+                nohandle=bool(row.get("nohandle")),
                 start=ix[row["i"]],
                 end=ix[end],
                 forming=not row["triggered"],

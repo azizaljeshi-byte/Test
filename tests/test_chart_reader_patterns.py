@@ -176,7 +176,7 @@ def test_resolve_is_pure_and_flat_and_double_outputs_are_consistent():
     original = weekly.copy(deep=True)
     double, cups, flats, hidden, notes = resolve(weekly)
     assert double == find(weekly)
-    assert cups == cups_all(weekly)
+    assert [c for c in cups if not c.get("nohandle")] == cups_all(weekly)
     expected_flats = distinct(flat_bases(weekly))
     for row in expected_flats:
         row["status"] = status(weekly, row)
