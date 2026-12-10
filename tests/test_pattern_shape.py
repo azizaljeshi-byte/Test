@@ -190,3 +190,50 @@ def test_rs_line_falling_flags_a_long_slide_and_a_sharp_drop():
     assert rs_line_decline(flat) is None
     sharp, _ = _rs_reading(80, 80, [1.0] * 43 + [1.0 - 0.015 * i for i in range(17)])
     assert "sharply" in rs_line_decline(sharp)
+
+
+def _corr_data(stock_closes):
+    import numpy as np
+    n = len(stock_closes)
+    idx = pd.date_range("2026-01-02", periods=n, freq="W-FRI")
+    complete = pd.DataFrame({"Close": np.asarray(stock_closes, float)}, index=idx)
+    market = [100, 100, 100, 95, 90, 90, 95, 100, 105, 110][:n] + [110] * max(0, n - 10)
+    return complete, pd.Series(market, index=idx, dtype=float)
+
+
+def test_correction_rows_measures_stock_fall_against_market_fall():
+    from stockwatch.chart_reader import correction_rows
+    complete, spy = _corr_data([50, 50, 50, 45, 40, 40, 45, 50, 55, 60])
+    rows = correction_rows(complete, spy)
+    assert len(rows) == 1
+    assert round(rows[0]["market"], 2) == -0.10
+    assert round(rows[0]["stock"], 2) == -0.20
+    assert round(rows[0]["ratio"], 1) == 2.0
+
+
+def test_weak_in_correction_flag_over_2_5x_and_replaces_held_steady():
+    from stockwatch.chart_reader import attach_correction_flags
+    complete, spy = _corr_data([50, 50, 50, 42, 34, 34, 40, 46, 52, 58])
+    live = {"status": "forming", "pivot": 60.0, "start": complete.index[2], "vol_pts": ["strength: held steady in the S&P 500's 10% pullback"]}
+    attach_correction_flags(complete, [], [], [live], spy)
+    assert "VERY WEAK IN CORRECTION" in live["risk_flags"] or "WEAK IN CORRECTION" in live["risk_flags"]
+    assert not any("held steady" in n for n in live["vol_pts"])
+
+
+def test_normal_fall_gives_no_flag_and_small_fall_a_plus_note():
+    from stockwatch.chart_reader import attach_correction_flags
+    complete, spy = _corr_data([50, 50, 50, 46, 43, 43, 47, 51, 55, 60])
+    normal = {"status": "forming", "pivot": 60.0, "start": complete.index[2]}
+    attach_correction_flags(complete, [], [], [normal], spy)
+    assert not normal.get("risk_flags")
+    complete, spy = _corr_data([50, 50, 50, 49, 48, 48, 50, 52, 55, 60])
+    good = {"status": "forming", "pivot": 60.0, "start": complete.index[2]}
+    attach_correction_flags(complete, [], [], [good], spy)
+    assert not good.get("risk_flags")
+    assert any("1.5x to 2.5x is normal" in n for n in good["vol_pts"])
+
+
+def test_correction_rows_unknown_market_is_empty_not_zero():
+    from stockwatch.chart_reader import correction_rows
+    complete, _ = _corr_data([50] * 10)
+    assert correction_rows(complete, None) == []

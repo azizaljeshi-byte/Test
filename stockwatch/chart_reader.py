@@ -516,6 +516,7 @@ def read_chart(
     attach_volume_points(complete, cups, dbs, flats, spy.Close, daily)
     attach_faulty_flags(complete, cups, dbs, flats)
     attach_overhead_supply(complete, cups, dbs, flats)
+    attach_correction_flags(complete, cups, dbs, flats, spy.Close)
     attach_base_on_base(complete, cups, dbs, flats, spy.Close)
     attach_asc_market(complete, flats, spy.Close)
     for f in flats:
@@ -791,6 +792,59 @@ def live_patterns(complete, cups, dbs, flats):
             if start is not None:
                 live.append((f, start))
     return live
+
+
+CORR_GOOD = 1.5  # book: good growth stocks correct 1.5 to 2.5 times the market; under 1.5x is better than normal
+CORR_WEAK = 2.5  # above 2.5x the market's fall is weaker than a good stock should be (the book's 25% to 40% in a 10% market drop)
+CORR_VERY_WEAK = 3.5  # working number for the book's "35% to 40% in a 10% market drop could be a warning signal"
+
+
+def correction_rows(complete, spy_close):
+    """The market's pullbacks (5% or more, weekly closes) with how far the stock fell in each.
+
+    Stock fall = its largest weekly-close drop from a peak to a later low inside the market's peak-to-trough weeks.
+    Ratio = stock fall / market fall (0 when the stock did not fall). Unknown market data gives no rows."""
+    if spy_close is None or complete.empty:
+        return []
+    market = spy_close.reindex(complete.index).dropna()
+    rows = []
+    for a, b, f in episodes(market):
+        seg = complete.Close.loc[a:b].dropna()
+        if len(seg) < 2 or f >= 0:
+            continue
+        drop = float((seg / seg.cummax() - 1).min())
+        rows.append({"a": a, "b": b, "market": f, "stock": drop, "ratio": max(0.0, -drop / -f)})
+    return rows
+
+
+def attach_correction_flags(complete, cups, dbs, flats, spy_close):
+    """Book (finding new leaders during corrections): flags only, on live patterns, never a rejection.
+
+    Uses the most recent market pullback that touches the pattern's weeks or ended within the last 52 weeks.
+    Over 2.5x the market's fall: WEAK IN CORRECTION (3.5x or more: VERY WEAK), a RISK note; under 1.5x: a plus note.
+    One answer only: a weak flag replaces any 'held steady' note on that pattern."""
+    rows = correction_rows(complete, spy_close)
+    if not rows:
+        return
+    last = complete.index[-1]
+    recent = [r for r in rows if r["b"] >= last - pd.Timedelta(weeks=52)]
+    for item, start in live_patterns(complete, cups, dbs, flats):
+        touching = [r for r in rows if r["b"] >= start]
+        cand = touching or recent
+        if not cand:
+            continue
+        r = max(cand, key=lambda x: x["b"])
+        text = (
+            f"fell {abs(r['stock'])*100:.0f}% in the {BENCH['name']}'s {abs(r['market'])*100:.0f}% pullback "
+            f"({_date(r['a'])} to {_date(r['b'])}): {r['ratio']:.1f}x the market"
+        )
+        if r["ratio"] >= CORR_WEAK:
+            very = r["ratio"] >= CORR_VERY_WEAK
+            item["risk_flags"] = list(item.get("risk_flags") or []) + [("VERY WEAK" if very else "WEAK") + " IN CORRECTION"]
+            note = f"RISK: {text}; the book: good stocks fall 1.5 to 2.5 times the market, {'35% to 40% in a 10% market drop is a warning signal' if very else 'those falling more are usually the weaker ones'}"
+            item["vol_pts"] = [n for n in (item.get("vol_pts") or []) if "held steady" not in n] + [note]
+        elif r["ratio"] < CORR_GOOD and r["stock"] < 0:
+            item["vol_pts"] = list(item.get("vol_pts") or []) + [f"strength: {text} (the book: 1.5x to 2.5x is normal; the stock that falls least is usually the best pick)"]
 
 
 def attach_overhead_supply(complete, cups, dbs, flats):
@@ -1337,6 +1391,24 @@ def build_report(reading):
             lines.append(f"RISK: {decline} (the book: probably sell).\n")
     else:
         lines.append(f"Relative strength: n/a ({BENCH['tag']} unavailable).\n")
+    corr = correction_rows(r.complete, r.spy.Close)
+    if corr:
+        lines.extend(["", f"### Falls in the {BENCH['name']}'s pullbacks (book: good stocks fall 1.5x to 2.5x the market)", ""])
+        lines.append(
+            _table(
+                ["Pullback", f"{BENCH['name']} fall", "Stock fall", "Times the market", "Reading"],
+                [
+                    [
+                        f"{_date(c['a'])} to {_date(c['b'])}",
+                        f"{abs(c['market'])*100:.0f}%",
+                        f"{abs(c['stock'])*100:.0f}%",
+                        f"{c['ratio']:.1f}x",
+                        "very weak (3.5x or more)" if c["ratio"] >= CORR_VERY_WEAK else "weak (over 2.5x)" if c["ratio"] >= CORR_WEAK else "better than normal (under 1.5x)" if c["ratio"] < CORR_GOOD else "normal",
+                    ]
+                    for c in corr[-4:]
+                ],
+            )
+        )
     earnings = r.earnings[-4:]
     lines.append(
         _table(

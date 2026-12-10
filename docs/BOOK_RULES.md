@@ -225,3 +225,18 @@ The Strength rating (1 to 99, past 52 weeks, ranked against the price file) foll
 | RS line sinking 7 months or more, or sharp fall for 4 months or more: probably sell | `RS LINE FALLING` RISK | 30 weeks down 10% and sloping down; 17 weeks down 20% (working) |
 
 Chart: a short green (up) or red (down) line sits just under the last 10 weeks of the RS line. Tables show the rating with a + or - for the 10-week direction. Unknown stays "unknown", never 0.
+
+## Falls in a market correction (10 Dec 2026, from "Finding New Leaders during Market Corrections")
+
+The book: good growth stocks usually fall 1.5 to 2.5 times the market (market down 10%, stock down 15% to 25%); the ones that fall least are usually the best picks; 35% to 40% in a 10% market drop "could be flashing a warning signal".
+
+For every market pullback of 5% or more (weekly closes) the reader works out the stock's biggest weekly-close fall inside it and divides by the market's fall. Flags only; live patterns only; the most recent pullback that touches the pattern (or ended in the last 52 weeks) decides.
+
+| Times the market | Reading | Flag |
+| --- | --- | --- |
+| Under 1.5x | better than normal | plus note |
+| 1.5x to 2.5x | normal | none |
+| Over 2.5x | weak | `WEAK IN CORRECTION` RISK |
+| 3.5x or more | very weak (working number for the book's 35% to 40%) | `VERY WEAK IN CORRECTION` RISK |
+
+A weak flag replaces any "held steady" note on the same pattern, so the chart never shows both. The report lists the last four pullbacks with market fall, stock fall and the ratio. Unknown market data gives no rows, never a zero. Benchmark follows the chart (S&P 500, or Russell 2000 for Russell stocks).
