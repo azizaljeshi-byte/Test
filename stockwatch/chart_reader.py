@@ -183,10 +183,97 @@ def strength_at(reading, when):
     return str(value) if value is not None else "unknown"
 
 
+RS_LAG = 70  # book (page on RS Rating): below 70 the stock lags the better-performing stocks
+RS_STRONG = 85  # working number: the book says the best stocks averaged 87 before their big run-ups
+RS_TREND_WEEKS = 10  # owner: is the rating rising over the last 10 weeks
+RS_RISE_POINTS = 5  # working number: a rise of this many points or more counts as RISING
+RS_SINK_WEEKS = 30  # book: RS line sinking seven months or more (about 30 weeks)
+RS_SINK_DROP = 0.10  # working number: line at least 10% lower than 30 weeks ago and still falling
+RS_SHARP_WEEKS = 17  # book: sharp decline for four months or more (about 17 weeks)
+RS_SHARP_DROP = 0.20  # working number: line at least 20% lower than 17 weeks ago
+
+
+def strength_trend(reading):
+    """(rating now, rating 10 weeks ago) as ints, from the full price file; None when either is unknown."""
+    w = reading.complete
+    st = reading.strength or {}
+    if len(w) <= RS_TREND_WEEKS:
+        return None
+    now, then = st.get(pd.Timestamp(w.index[-1])), st.get(pd.Timestamp(w.index[-1 - RS_TREND_WEEKS]))
+    if now is None or then is None:
+        return None
+    return int(now), int(then)
+
+
+def strength_sign(reading):
+    """'+' when the rating rose over the last 10 weeks, '-' when it fell, '' when level or unknown."""
+    t = strength_trend(reading)
+    if not t:
+        return ""
+    return "+" if t[0] > t[1] else "-" if t[0] < t[1] else ""
+
+
+def strength_now(reading):
+    """Latest rating with its 10-week sign, for tables (unknown stays 'unknown')."""
+    return strength_at(reading, reading.complete.index[-1]) + strength_sign(reading)
+
+
+def rs_line_decline(reading):
+    """Book (RS line): sinking seven months or more, or a sharp fall for four months or more, 'probably sell'.
+    Returns plain wording or None. Flag only; the numbers are working numbers (the book gives none)."""
+    w = reading.complete
+    rel = (w.Close / reading.spy.Close.reindex(w.index)).dropna()
+    if len(rel) > RS_SHARP_WEEKS:
+        drop = 1 - rel.iloc[-1] / rel.iloc[-1 - RS_SHARP_WEEKS]
+        if drop >= RS_SHARP_DROP:
+            return f"RS line fell sharply for {RS_SHARP_WEEKS // 4} months or more (down {drop*100:.0f}% in {RS_SHARP_WEEKS} weeks)"
+    if len(rel) > RS_SINK_WEEKS:
+        seg = rel.iloc[-1 - RS_SINK_WEEKS:]
+        slope = np.polyfit(np.arange(len(seg)), seg.values, 1)[0]
+        drop = 1 - seg.iloc[-1] / seg.iloc[0]
+        if slope < 0 and drop >= RS_SINK_DROP:
+            return f"RS line has been sinking for {RS_SINK_WEEKS // 4} months or more (down {drop*100:.0f}% in {RS_SINK_WEEKS} weeks)"
+    return None
+
+
+def attach_strength_flags(reading):
+    """Flags and notes from the book's RS rule, only on live patterns (same set as OVERHEAD SUPPLY). Never rejects.
+
+    Rating under 70: LAGGARD risk flag. Rising 10-week rating: a strength point (very strong when also 70 or more).
+    RS line sinking 7 months or sharply 4 months: RS LINE FALLING risk flag."""
+    w = reading.complete
+    t = strength_trend(reading)
+    decline = rs_line_decline(reading)
+    if not t and not decline:
+        return
+    flags, notes = [], []
+    if t:
+        now, then = t
+        if now < RS_LAG:
+            flags.append(f"LAGGARD (strength {now})")
+            notes.append(f"RISK: strength rating {now} is under {RS_LAG} (the book: stocks under 70 lag the better performers; avoid the 40s, 50s and 60s)")
+        elif now >= RS_STRONG:
+            notes.append(f"strength: rating {now}, {RS_STRONG} or more (the book: the best stocks averaged 87 before their big run-ups)")
+        if now - then >= RS_RISE_POINTS:
+            flags.append("RS rising")
+            very = " (very strong: 70 or more and rising)" if now >= RS_LAG else ""
+            notes.append(f"strength: rating {now}, up from {then} ten weeks ago{very}")
+        elif then - now >= RS_RISE_POINTS:
+            notes.append(f"RISK: strength rating {now}, down from {then} ten weeks ago")
+    if decline:
+        flags.append("RS LINE FALLING")
+        notes.append(f"RISK: {decline} (the book: probably sell)")
+    for item, _start in live_patterns(w, reading.cups, reading.dbs, reading.flats):
+        item["risk_flags"] = list(item.get("risk_flags") or []) + flags
+        item["vol_pts"] = list(item.get("vol_pts") or []) + notes
+
+
 def pattern_dates(reading):
     """Weeks at which a rating is wanted: each buy or break week, plus the last completed week."""
     w = reading.complete
     dates = {w.index[-1]}
+    if len(w) > RS_TREND_WEEKS:
+        dates.add(w.index[-1 - RS_TREND_WEEKS])
     for c in reading.cups:
         dates.add(w.index[c["b"]] if c.get("b") is not None else w.index[-1])
     for d in reading.dbs:
@@ -685,10 +772,8 @@ def overhead_supply(complete, pivot, start):
     )
 
 
-def attach_overhead_supply(complete, cups, dbs, flats):
-    """Adds the OVERHEAD SUPPLY flag and RISK note only to LIVE patterns (forming, or broke out in the last HEAVY_WEEKS weeks).
-
-    Owner: the chart shows the nearest supply zone next to the newest live pattern only; old patterns stay quiet."""
+def live_patterns(complete, cups, dbs, flats):
+    """[(item, start week)] for patterns still forming or broken out in the last HEAVY_WEEKS weeks."""
     idx = complete.index
     n = len(idx)
     live = []
@@ -705,6 +790,14 @@ def attach_overhead_supply(complete, cups, dbs, flats):
             start = f.get("start") if f.get("start") is not None else (idx[f["hi_i"]] if f.get("hi_i") is not None else None)
             if start is not None:
                 live.append((f, start))
+    return live
+
+
+def attach_overhead_supply(complete, cups, dbs, flats):
+    """Adds the OVERHEAD SUPPLY flag and RISK note only to LIVE patterns (forming, or broke out in the last HEAVY_WEEKS weeks).
+
+    Owner: the chart shows the nearest supply zone next to the newest live pattern only; old patterns stay quiet."""
+    live = live_patterns(complete, cups, dbs, flats)
     newest = None
     for item, start in live:
         got = overhead_supply(complete, item.get("pivot"), start)
@@ -961,7 +1054,7 @@ def forming_rows(reading):
                     _fmt(c.get("up")),
                     "; ".join(c["near"] + (c.get("risk_flags") or [])) or "all inside range",
                     ten_week_position(last, average, c["pivot"]),
-                    strength_at(reading, reading.complete.index[-1]),
+                    strength_now(reading),
                 ]
             )
     for d in reading.dbs:
@@ -977,7 +1070,7 @@ def forming_rows(reading):
                     "n/a",
                     "; ".join(d["near"] + (d.get("risk_flags") or [])) or "all inside range",
                     ten_week_position(last, average, d["pivot"]),
-                    strength_at(reading, reading.complete.index[-1]),
+                    strength_now(reading),
                 ]
             )
     return rows
@@ -1232,6 +1325,16 @@ def build_report(reading):
         lines.append(
             f"Relative strength now vs 13 weeks ago: {change(13)}; vs 52 weeks ago: {change(52)}.\n"
         )
+        trend = strength_trend(r)
+        if trend:
+            now, then = trend
+            word = "rising" if now > then else "falling" if now < then else "level"
+            lines.append(
+                f"Strength rating {now}, {word} over the last {RS_TREND_WEEKS} weeks (was {then}). The book: 70 or more is good, under 70 lags.\n"
+            )
+        decline = rs_line_decline(r)
+        if decline:
+            lines.append(f"RISK: {decline} (the book: probably sell).\n")
     else:
         lines.append(f"Relative strength: n/a ({BENCH['tag']} unavailable).\n")
     earnings = r.earnings[-4:]
@@ -1571,6 +1674,26 @@ def render_chart(reading, output):
             color=RED,
             linewidth=1,
         )
+    if len(valid_relative):
+        # Owner: a short line just below the recent RS line showing its 10-week direction (green up, red down).
+        norm = (relative_values / valid_relative.iloc[0] * 100).reindex(x.index).dropna()
+        recent = norm.iloc[-(RS_TREND_WEEKS + 1):]
+        if len(recent) >= 3:
+            slope, icpt = np.polyfit(np.arange(len(recent)), recent.values, 1)
+            fit = icpt + slope * np.arange(len(recent))
+            span = float(norm.max() - norm.min()) or 1.0
+            up = fit[-1] > fit[0]
+            relative.plot(recent.index, fit - 0.12 * span, color=GREEN if up else RED, linewidth=2.6, solid_capstyle="round")
+            relative.annotate(
+                f"{RS_TREND_WEEKS}-week trend {'UP' if up else 'DOWN'}",
+                (recent.index[-1], fit[-1] - 0.12 * span),
+                xytext=(-4, -9),
+                textcoords="offset points",
+                ha="right",
+                va="top",
+                fontsize=6.5,
+                color=GREEN if up else RED,
+            )
     relative.set_ylabel(f"Relative strength\nvs {BENCH['name']}")
     if len(r.weekly) > len(w):
         for ax in (price, volume):
@@ -1825,6 +1948,7 @@ def main(argv=None):
             reading.groups = groups.get(ticker)
             if closes is not None:
                 reading.strength = chart_groups.strength_history(closes, ticker, pattern_dates(reading))
+                attach_strength_flags(reading)
             stamp = _date(reading.weekly.index[-1])
             report = build_report(reading)
             render_chart(reading, output / f"{ticker}_weekly_{stamp}.png")

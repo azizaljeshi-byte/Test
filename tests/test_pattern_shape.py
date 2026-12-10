@@ -143,3 +143,50 @@ def test_overhead_supply_only_marks_live_patterns_and_draws_one_band():
     live = {"i": 50, "b": None, "pivot": 70.0, "k": 51, "handle_wk": 2}
     cr.attach_overhead_supply(w, [old, live], [], [])
     assert "supply" not in old and live["supply"]["draw"]
+
+
+def _rs_reading(ratings_now, ratings_then, rel):
+    import types
+    import numpy as np
+    idx = pd.date_range("2025-01-03", periods=len(rel), freq="W-FRI")
+    complete = pd.DataFrame({"Close": np.asarray(rel, float) * 100}, index=idx)
+    spy = pd.DataFrame({"Close": np.full(len(rel), 100.0)}, index=idx)
+    strength = {idx[-1]: ratings_now, idx[-11]: ratings_then}
+    live = {"status": "forming", "pivot": 10.0, "start": idx[10]}
+    return types.SimpleNamespace(complete=complete, spy=spy, strength=strength, cups=[], dbs=[], flats=[live]), live
+
+
+def test_strength_flags_laggard_under_70_and_sign_falls():
+    from stockwatch.chart_reader import attach_strength_flags, strength_sign
+    r, live = _rs_reading(62, 71, [1.0] * 60)
+    attach_strength_flags(r)
+    assert "LAGGARD (strength 62)" in live["risk_flags"]
+    assert strength_sign(r) == "-"
+
+
+def test_strength_rising_is_a_plus_and_70_plus_is_not_a_laggard():
+    from stockwatch.chart_reader import attach_strength_flags, strength_sign
+    r, live = _rs_reading(78, 64, [1.0] * 60)
+    attach_strength_flags(r)
+    assert "RS rising" in live["risk_flags"]
+    assert not any(f.startswith("LAGGARD") for f in live["risk_flags"])
+    assert any("very strong" in n for n in live["vol_pts"])
+    assert strength_sign(r) == "+"
+
+
+def test_strength_unknown_is_silent_not_zero():
+    from stockwatch.chart_reader import attach_strength_flags, strength_sign
+    r, live = _rs_reading(None, None, [1.0] * 60)
+    attach_strength_flags(r)
+    assert not live.get("risk_flags")
+    assert strength_sign(r) == ""
+
+
+def test_rs_line_falling_flags_a_long_slide_and_a_sharp_drop():
+    from stockwatch.chart_reader import rs_line_decline
+    slide, _ = _rs_reading(80, 80, [1.0 - 0.005 * i for i in range(60)])
+    assert "sinking" in rs_line_decline(slide)
+    flat, _ = _rs_reading(80, 80, [1.0] * 60)
+    assert rs_line_decline(flat) is None
+    sharp, _ = _rs_reading(80, 80, [1.0] * 43 + [1.0 - 0.015 * i for i in range(17)])
+    assert "sharply" in rs_line_decline(sharp)

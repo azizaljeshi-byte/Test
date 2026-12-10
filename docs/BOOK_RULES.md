@@ -211,3 +211,17 @@ Chart label and report tables show "OVERHEAD SUPPLY"; the RISK note gives the zo
 ### Supply cleared and the zone band
 
 If 2 weekly closes in a row (working number) sit above the old peak since the base started, the flag becomes "SUPPLY CLEARED" (a PLUS note, green band) instead of "OVERHEAD SUPPLY" (RISK, red band). The book: a stock that fights through its overhead supply may be safer to buy. Only the NEAREST zone (lowest zone low) is used, and only for patterns still forming or broken out in the last 8 weeks; older patterns carry no supply flag. One band is drawn, for the newest live pattern, from 2 weeks before the pattern to the last candle, labelled at its left end. Fewer bands, less clutter (owner request). Flag only.
+
+## Strength rating (RS Rating) rules (10 Dec 2026, from the book's RS Rating pages)
+
+The Strength rating (1 to 99, past 52 weeks, ranked against the price file) follows the book's RS Rating. Flags only, never a rejection; they sit on patterns still forming or broken out in the last 8 weeks.
+
+| Rule | Flag or note | Number |
+| --- | --- | --- |
+| Under 70 lags the better performers; avoid the 40s, 50s, 60s | `LAGGARD (strength N)` RISK | 70 (book) |
+| 85 or more | strength note (the best stocks averaged 87 before big run-ups) | 85 (working) |
+| Rating up over the last 10 weeks | `RS rising` flag, strength point; "very strong" when also 70 or more | up 5 points or more (working) |
+| Rating down over the last 10 weeks | RISK note | down 5 points or more (working) |
+| RS line sinking 7 months or more, or sharp fall for 4 months or more: probably sell | `RS LINE FALLING` RISK | 30 weeks down 10% and sloping down; 17 weeks down 20% (working) |
+
+Chart: a short green (up) or red (down) line sits just under the last 10 weeks of the RS line. Tables show the rating with a + or - for the 10-week direction. Unknown stays "unknown", never 0.
