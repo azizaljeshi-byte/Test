@@ -780,8 +780,6 @@ def flat_near(r, P=FLAT):
     lo, hi = P["book_len"]
     if r["len"] < lo:
         near.append("short for a flat base (the book says 5 to 7 weeks)")
-    elif r["len"] > hi:
-        near.append("longer than the book's 5 to 7 weeks")
     if r["rise"] < P["rise"] * 100:
         near.append("prior rise 15% to 20%")
     return near

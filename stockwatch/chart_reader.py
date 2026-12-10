@@ -663,6 +663,10 @@ def attach_volume_points(complete, cups, dbs, flats, spy_close=None, daily=None)
         end_i = n - 1 if f["status"] == "forming" else (f["brk"] - 1 if f.get("brk") is not None else None)
         f["vol_pts"] = volume_points(complete, end_i, f.get("dry_x"), "base")
         f["vol_pts"] += held_steady(complete, spans, f["start"], idx[f["brk"]] if f.get("brk") is not None else f["end"])
+        if f.get("len", 0) > patterns.FLAT["book_len"][1]:
+            f["vol_pts"].append(
+                f"strength: long base, {f['len']} weeks (a longer base is more reliable while it stays shallow; the book's flat base is 5 to 7 weeks)"
+            )
         if f["status"] == "forming" or (f.get("brk") is not None and f["brk"] >= n - HEAVY_WEEKS):
             f["heavy"] = bool(heavy_selling(daily, f["start"]))
             f["vol_pts"] += heavy_selling(daily, f["start"])

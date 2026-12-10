@@ -87,7 +87,7 @@ Constant `FLAT`: 3 to 40 weeks, high-to-low depth within 15%, after a prior adva
 ## Overlaps
 Flat base from the book pages (2 Dec 2026; the owner's words on length):
 - Depth: hard limit 15% high to low (book: 10% to 15%).
-- Length: the book says 5 to 7 weeks; the owner accepts 3 to 7. 5 to 7 is the clean range; 3 to 4 is flagged "short", over 7 is flagged "longer than the book's 5 to 7 weeks". Flagged, never rejected.
+- Length: the book says 5 to 7 weeks; the owner accepts 3 to 7. 5 to 7 is the clean range; 3 to 4 is flagged "short". Longer is welcome (10 Dec 2026, owner; Deere 1935 shows a 25-week base): a base over 7 weeks gets a strength note "long base, N weeks" and no warning, up to 40 weeks, as long as it stays within the 15% depth. A longer base is more reliable than a shorter one. Never rejected.
 - Prior advance: 20% or more (book). 15% to 20% is kept and flagged. Missing advance below 15%: not shown.
 - Second stage: a note says whether it follows a cup, saucer or double bottom in the last 26 weeks.
 - Tight closes (1.5%) and volume dry-up (lowest week against the ten-week average before) are notes, not filters. The old flag "volume higher than before the base" was removed on 2 Dec 2026: volume in a base is fine unless it is heavy on price going down.
@@ -240,3 +240,19 @@ For every market pullback of 5% or more (weekly closes) the reader works out the
 | 3.5x or more | very weak (working number for the book's 35% to 40%) | `VERY WEAK IN CORRECTION` RISK |
 
 A weak flag replaces any "held steady" note on the same pattern, so the chart never shows both. The report lists the last four pullbacks with market fall, stock fall and the ratio. Unknown market data gives no rows, never a zero. Benchmark follows the chart (S&P 500, or Russell 2000 for Russell stocks).
+
+## Weekly review rules for stocks we hold (10 Dec 2026, owner; NOT BUILT, reader and charts unchanged)
+
+Source: the book's Deere & Co 1935 weekly chart. These are for the weekly review of positions, not for the pattern reader: no add or sell marks go on the pattern charts. One answer per stock (HOLD, ADD or SELL), never two. Run on the weekly close. Numbers marked (to set) are for the owner to choose once real positions exist; the book gives none.
+
+| Check | Result |
+| --- | --- |
+| Weekly close below the 10-week line, volume up from the week before and above the average weekly volume | SELL signal (the book's sell rule on the chart) |
+| Close far below the 10-week line | strong sell warning (how far: to set) |
+| Bounce off the 10-week line on volume | ADD point |
+| Bounce back above the line after a dip | ADD point |
+| Tight closes on low volume | holding well |
+| Up 8 weeks in a row | strength note |
+| Poor earnings report | sell review |
+
+Plan: a new tab on the Drive sheet for the held stocks, one line each with the numbers behind the answer. A daily version comes later, after the weekly one is proven. Building it is a task for Codex.

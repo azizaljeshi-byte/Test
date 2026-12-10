@@ -237,3 +237,17 @@ def test_correction_rows_unknown_market_is_empty_not_zero():
     from stockwatch.chart_reader import correction_rows
     complete, _ = _corr_data([50] * 10)
     assert correction_rows(complete, None) == []
+
+
+def test_long_flat_base_gets_a_strength_note_not_a_warning():
+    import numpy as np
+    from stockwatch.chart_reader import attach_volume_points
+    idx = pd.date_range("2026-01-02", periods=40, freq="W-FRI")
+    complete = pd.DataFrame(
+        {"Open": 10.0, "High": 10.5, "Low": 9.5, "Close": 10.0, "Volume": np.full(40, 1000.0)}, index=idx
+    )
+    long_base = {"status": "forming", "len": 25, "dry_x": None, "start": idx[10], "end": idx[-1]}
+    short_base = {"status": "forming", "len": 6, "dry_x": None, "start": idx[30], "end": idx[-1]}
+    attach_volume_points(complete, [], [], [long_base, short_base], None, None)
+    assert any("long base, 25 weeks" in n for n in long_base["vol_pts"])
+    assert not any("long base" in n for n in short_base["vol_pts"])

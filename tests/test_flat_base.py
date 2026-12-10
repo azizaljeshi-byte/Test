@@ -38,11 +38,11 @@ def test_book_length_flat_base_has_no_flags_and_breaks_out():
     assert f["tight_wk"] >= 3 and f["dry_x"] is not None and f["dry_x"] <= 0.75
 
 
-def test_short_and_long_bases_are_flagged_not_rejected():
+def test_short_base_is_flagged_and_long_base_is_kept_without_a_warning():
     short = bases(weekly(3))
     assert short and any("short" in n for n in short[0]["near"])
     long_ = bases(weekly(9))
-    assert long_ and any("longer than the book" in n for n in long_[0]["near"])
+    assert long_ and not any("longer than the book" in n for n in long_[0]["near"])
 
 
 def test_too_deep_is_not_a_flat_base_and_volume_flag_is_not_a_filter():
