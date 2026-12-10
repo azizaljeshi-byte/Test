@@ -1683,14 +1683,14 @@ def render_chart(reading, output):
             fit = icpt + slope * np.arange(len(recent))
             span = float(norm.max() - norm.min()) or 1.0
             up = fit[-1] > fit[0]
-            relative.plot(recent.index, fit - 0.12 * span, color=GREEN if up else RED, linewidth=2.6, solid_capstyle="round")
+            relative.plot(recent.index, fit - 0.16 * span, color=GREEN if up else RED, linewidth=2.6, solid_capstyle="round")
             relative.annotate(
                 f"{RS_TREND_WEEKS}-week trend {'UP' if up else 'DOWN'}",
-                (recent.index[-1], fit[-1] - 0.12 * span),
-                xytext=(-4, -9),
+                (recent.index[0], fit[0] - 0.16 * span),
+                xytext=(-6, 0),
                 textcoords="offset points",
                 ha="right",
-                va="top",
+                va="center",
                 fontsize=6.5,
                 color=GREEN if up else RED,
             )
