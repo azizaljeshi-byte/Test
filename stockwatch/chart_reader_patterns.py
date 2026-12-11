@@ -604,8 +604,8 @@ def flat_bases(w, start="2023-01-01", P=FLAT, verbose=False):
 # then moves sideways for 3 to 5 weeks, correcting no more than 10% to 25% from the top. The owner: no hard numbers.
 # The book's ranges below only raise flags; the working numbers (marked) keep the shape recognisable.
 HTF = dict(
-    gain=0.8,  # working number: smallest run-up kept (the book says 100% to 120% or more); under 100% is flagged
-    book_gain=1.0,
+    gain=0.75,  # working number: smallest run-up kept (the book says generally 100%, its examples run about 75% to 120%)
+    book_gain=0.75,  # owner, 11 Dec 2026: the book's examples vary, so only a run-up under 75% is flagged
     pole_back=10,  # working number: weeks searched for the pole's low
     book_pole=(4, 8),
     minlen=3,
@@ -620,7 +620,7 @@ HTF = dict(
 def htf_near(r, P=HTF):
     near = []
     if r["rise"] < P["book_gain"] * 100:
-        near.append(f"run-up {r['rise']:.0f}% (the book: 100% to 120% or more)")
+        near.append(f"run-up {r['rise']:.0f}% (the book: generally 100%, its examples 75% to 120%)")
     lo, hi = P["book_pole"]
     if not lo <= r["pole_len"] <= hi:
         near.append(f"run-up took {r['pole_len']} weeks (the book: {lo} to {hi})")

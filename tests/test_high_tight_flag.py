@@ -49,4 +49,4 @@ def test_flag_that_gives_back_most_of_the_run_is_dropped():
 
 
 def test_working_numbers_are_locked():
-    assert HTF["gain"] == 0.8 and HTF["cap"] == 0.3 and HTF["maxlen"] == 10
+    assert HTF["gain"] == 0.75 and HTF["book_gain"] == 0.75 and HTF["cap"] == 0.3 and HTF["maxlen"] == 10

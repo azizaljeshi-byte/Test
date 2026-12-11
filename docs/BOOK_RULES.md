@@ -136,7 +136,7 @@ Owner: no hard numbers. Every range only raises a flag; nothing is rejected insi
 
 | Part | Book | Reader |
 |---|---|---|
-| Run-up | 100% to 120%+, 4 to 8 weeks | kept from 80% (**working number**), looked for in the 10 weeks before the flag (**working number**); flagged under 100% or outside 4 to 8 weeks |
+| Run-up | 100% to 120%+, 4 to 8 weeks | kept from 75% (**working number**; owner 11 Dec 2026: the book says generally 100% but its examples run about 75% to 120%), looked for in the 10 weeks before the flag (**working number**); flagged under 75% or outside 4 to 8 weeks |
 | Flag length | 3 to 5 weeks | 3 to 10 weeks kept (**working number**); flagged outside 3 to 5 |
 | Flag depth | 10% to 25% from the top | kept to 30% (**working number**); flagged over 25% |
 | Flagpole top | the pivot | pivot = the run-up's top; buy rules as for every pattern (pivot hit, daily close, weekly close) |
